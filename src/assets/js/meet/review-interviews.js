@@ -3227,9 +3227,24 @@
     }).length;
     body.appendChild(
       h(
-        'p',
-        { class: 'panel-note iv-intro' },
-        done + ' of ' + total + ' interviews done. Open one to read it.'
+        'div',
+        { class: 'iv-progress-head' },
+        h(
+          'p',
+          { class: 'panel-note iv-intro' },
+          done + ' of ' + total + ' interviews done. Open one to read it.'
+        ),
+        // Every interview written, scores and notes included: a backup by hand.
+        h(
+          'a',
+          {
+            class: 'btn btn-outline btn-sm',
+            href: API + '?action=export',
+            download: '',
+            title: 'Every interview: the grid, the scores, the notes and the transcript',
+          },
+          'Download CSV'
+        )
       )
     );
     if (!rows.length) {

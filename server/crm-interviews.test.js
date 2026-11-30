@@ -151,6 +151,7 @@ async function call({
   user,
   body,
   handler = api,
+  raw = false,
 }) {
   const headers = { 'content-type': 'application/json' };
   if (user) headers.cookie = `${auth.COOKIE}=${auth.makeSession(user.id)}`;
@@ -161,7 +162,7 @@ async function call({
       this.headers[k] = v;
     },
     end(text) {
-      this.body = text ? JSON.parse(text) : null;
+      this.body = raw ? text : text ? JSON.parse(text) : null;
     },
   };
   await handler({ method, url, headers, body, socket: {} }, res);
@@ -866,4 +867,51 @@ test('the default grid: in Italian, the mentorship weighing most, anchors kept a
   });
   await interviews.saveSettings(bea, { criteria: bare });
   assert.equal((await interviews.getSettings()).criteria[0].anchors, undefined);
+});
+
+test('the CSV backup: every interview with its scores and what was written, admins only', async () => {
+  const { bea, ivo } = await cast();
+  await interviews.assign(bea, { project: 'o_evals', interviewerId: ivo.id, menteeKeys: null });
+  const { items } = await interviews.session(ivo, 'interviewer', {
+    project: 'o_evals',
+    key: key('Lia'),
+  });
+  await interviews.save(ivo, {
+    project: 'o_evals',
+    key: key('Lia'),
+    scores: allScores(4),
+    done: true,
+    heldOn: '2026-03-02',
+    notes: 'Ha le idee chiare, "molto" curiosa.\nSeconda riga.',
+    comment: '=SUM(A1)',
+    notesByItem: { [items[0].id]: 'Risposta concreta.' },
+    transcript: 'IVO: Ciao.\nLIA: Ciao!',
+  });
+  await interviews.save(ivo, { project: 'o_evals', key: key('Nina'), scores: { leverage: 2 } });
+
+  assert.equal(
+    (await call({ url: '/api/app/crm/interviews?action=export', user: ivo, raw: true }))
+      .statusCode,
+    403
+  );
+  const res = await call({ url: '/api/app/crm/interviews?action=export', user: bea, raw: true });
+  assert.equal(res.statusCode, 200);
+  assert.match(res.headers['Content-Type'], /text\/csv/);
+  assert.match(res.headers['Content-Disposition'], /attachment; filename="interviews-/);
+  const csv = res.body.replace(/^\ufeff/, '');
+  const header = csv.split('\r\n')[0].split(',');
+  interviews.DEFAULT_CRITERIA.forEach((c) => assert.ok(header.includes(c.label), c.label));
+  assert.ok(header.includes('Mean') && header.includes('Transcript'));
+  assert.match(csv, /Lia/);
+  assert.match(csv, /Nina/);
+  assert.match(csv, /2026-03-02/);
+  assert.match(csv, /"Ha le idee chiare, ""molto"" curiosa\.\nSeconda riga\."/);
+  assert.match(csv, /'=SUM\(A1\)/, 'a formula is made text');
+  assert.match(csv, /Risposta concreta\./);
+  assert.match(csv, /LIA: Ciao!/);
+  // The admin's download is on the audit trail; nothing is changed.
+  const { rows } = await db.query(
+    "select count(*)::int as n from crm_audit where action = 'review-interview-export'"
+  );
+  assert.equal(rows[0].n, 1);
 });

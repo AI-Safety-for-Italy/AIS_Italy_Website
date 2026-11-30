@@ -1392,6 +1392,94 @@ async function scores(user) {
   return { weight: settings.weight, criteria: settings.criteria, people };
 }
 
+// A cell a spreadsheet would run as a formula starts with one of these: a
+// leading apostrophe makes it text (OWASP "CSV injection").
+const FORMULA = /^[=+\-@\t\r]/;
+
+function csvCell(value) {
+  let t = value === null || value === undefined ? '' : String(value);
+  if (FORMULA.test(t)) t = `'${t}`;
+  return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+
+/**
+ * Every interview written, as CSV, for a backup by hand: the project, the
+ * mentee, the interviewer, the grid's scores (the current criteria first,
+ * then any scored under criteria since removed), the mean, and what was
+ * written (comment, notes, notes by question, transcript). Every project,
+ * also those without interviews now. For the admins; on the audit trail.
+ */
+async function exportCsv(user) {
+  const settings = await getSettings();
+  const { rows } = await db.query(
+    `select *, held_on::text as held_text from interview_sessions
+     order by project, person_key, interviewer_name`
+  );
+  const [projects, roster] = await Promise.all([
+    projectsOf(null, { all: true }),
+    mentorship.roster(),
+  ]);
+  const labels = new Map(projects.map((p) => [p.id, p.label]));
+  const mentees = new Map(roster.mentees.map((c) => [c.key, c]));
+  const criteria = settings.criteria.map((c) => ({ key: c.key, label: c.label }));
+  rows.forEach((r) =>
+    Object.keys(r.scores || {}).forEach((k) => {
+      if (!criteria.some((c) => c.key === k)) criteria.push({ key: k, label: `${k} (removed)` });
+    })
+  );
+  const bank = new Map(settings.questions.map((q) => [q.id, q.text]));
+  const header = [
+    'Project',
+    'Project id',
+    'Mentee',
+    'Organisation',
+    'Mentee key',
+    'Interviewer',
+    'State',
+    'Held on',
+    'Minutes',
+    ...criteria.map((c) => c.label),
+    'Mean',
+    'Comment',
+    'Notes',
+    'Notes by question',
+    'Transcript',
+    'Last saved',
+  ];
+  const lines = rows.map((r) => {
+    const card = mentees.get(r.person_key);
+    const answers = open(r, 'answers') || {};
+    const own = new Map((answers.own || []).map((q) => [q.id, q.text]));
+    const byQuestion = Object.entries(answers.notes || {})
+      .filter(([, note]) => String(note || '').trim())
+      .map(([id, note]) => `${own.get(id) || bank.get(id) || id}: ${note}`)
+      .join('\n\n');
+    return [
+      labels.get(r.project) || r.project,
+      r.project,
+      (card && card.name) || '',
+      (card && card.org) || '',
+      r.person_key,
+      r.interviewer_name,
+      stateOf(r),
+      r.held_text || '',
+      Math.round(elapsedOf(r) / 60),
+      ...criteria.map((c) => (r.scores && Number.isInteger(r.scores[c.key]) ? r.scores[c.key] : '')),
+      r.conflict ? '' : (meanOf(r.scores, settings.criteria) ?? ''),
+      open(r, 'comment'),
+      open(r, 'notes'),
+      byQuestion,
+      open(r, 'transcript'),
+      r.updated_at ? new Date(r.updated_at).toISOString() : '',
+    ];
+  });
+  await audit.record(user, 'review-interview-export', null, { interviews: rows.length });
+  return {
+    filename: `interviews-${new Date().toISOString().slice(0, 10)}.csv`,
+    csv: '\ufeff' + [header, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n',
+  };
+}
+
 module.exports = {
   SETTINGS_KEY,
   DEFAULT_CRITERIA,
@@ -1416,5 +1504,6 @@ module.exports = {
   save,
   adminPage,
   scores,
+  exportCsv,
   meanOf,
 };

@@ -16725,6 +16725,19 @@ span.mt-fit.is-no {
   margin: 0 0 16px;
 }
 
+.iv-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.iv-progress-head .iv-intro {
+  margin: 0;
+}
+
 .iv-warn {
   margin: 0 0 14px;
   padding: 10px 14px;
