@@ -1920,6 +1920,7 @@
   function scaleRow(criterion) {
     var s = view.session;
     var value = s.interview.scores[criterion.key];
+    var anchors = criterion.anchors || {};
     var options = [];
     var row;
     for (var n = s.scale.min; n <= s.scale.max; n++) {
@@ -1933,15 +1934,51 @@
           onchange: function () {
             s.interview.scores[criterion.key] = n;
             row.classList.add('is-scored');
+            markAnchor(n);
             var p = {};
             p[criterion.key] = n;
             queue({ scores: p }, 300);
           },
         });
+        var said = anchors[n];
         options.push(
-          h('label', { class: 'rv-dot', title: String(n) }, radio, h('span', null, String(n)))
+          h(
+            'label',
+            { class: 'rv-dot', title: said ? n + ': ' + said : String(n) },
+            radio,
+            h('span', null, String(n))
+          )
         );
       })(n);
+    }
+    // What a 1, a 3 and a 5 look like, the one matching the score in bold.
+    var lines = [1, 3, 5].filter(function (k) {
+      return anchors[k];
+    });
+    var guide = lines.length
+      ? h(
+          'details',
+          { class: 'iv-anchors' },
+          h('summary', null, 'Cosa vuol dire ' + lines.join(' · ')),
+          h(
+            'ul',
+            null,
+            lines.map(function (k) {
+              return h(
+                'li',
+                { 'data-score': String(k) },
+                h('strong', null, String(k)),
+                h('span', null, anchors[k])
+              );
+            })
+          )
+        )
+      : null;
+    function markAnchor(v) {
+      if (!guide) return;
+      guide.querySelectorAll('li').forEach(function (li) {
+        li.classList.toggle('is-on', Number(li.getAttribute('data-score')) === v);
+      });
     }
     row = h(
       'fieldset',
@@ -1955,8 +1992,10 @@
           : null
       ),
       criterion.help ? h('small', { class: 'rv-help' }, criterion.help) : null,
-      h('div', { class: 'rv-scale' }, options)
+      h('div', { class: 'rv-scale' }, options),
+      guide
     );
+    markAnchor(value);
     return row;
   }
 
@@ -2767,6 +2806,25 @@
             },
           },
           '+ Add a question'
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'rv-link-btn',
+            onclick: function () {
+              if (
+                list.length &&
+                !window.confirm(
+                  'Replace the questions with the default ones? Nothing is saved until you press Save.'
+                )
+              )
+                return;
+              drafts.questions = copy(d.defaults.questions);
+              renderAdmin();
+            },
+          },
+          'Start from the default questions'
         )
       )
     );
@@ -2840,7 +2898,35 @@
         h(
           'li',
           { class: 'iv-bank-item' },
-          h('div', { class: 'iv-bank-main' }, label, help),
+          h(
+            'div',
+            { class: 'iv-bank-main' },
+            label,
+            help,
+            h(
+              'div',
+              { class: 'iv-anchor-edit' },
+              [1, 3, 5].map(function (k) {
+                var a = input(
+                  {
+                    class: 'form-input is-compact',
+                    maxlength: String(d.limits.anchor),
+                    placeholder: 'Cosa vuol dire ' + k + ' (optional)',
+                    'aria-label': 'Anchor ' + k + ' of criterion ' + (i + 1),
+                    oninput: function () {
+                      c.anchors = Object.assign({}, c.anchors);
+                      if (a.value.trim()) c.anchors[k] = a.value;
+                      else delete c.anchors[k];
+                      if (!Object.keys(c.anchors).length) delete c.anchors;
+                      bar();
+                    },
+                  },
+                  (c.anchors && c.anchors[k]) || ''
+                );
+                return h('label', { class: 'iv-anchor-field' }, h('strong', null, String(k)), a);
+              })
+            )
+          ),
           h(
             'div',
             { class: 'iv-bank-side' },

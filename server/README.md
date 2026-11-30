@@ -326,6 +326,14 @@ admins and to the interviewers (`areas.interviews` from `/api/auth`).
 - **Emptying an interview** deletes it (scores, notes, transcript, questions,
   timer): an interviewer their own, an admin anyone's (Progress, or the
   interview read only).
+- **The default grid** (`DEFAULT_CRITERIA`, in Italian) looks for who our
+  mentorship would make stronger, not only who is strongest today: impact of
+  the mentorship ×2, foundations and learning speed ×1, motivation and fit
+  with the project ×1, gut feeling ×0.5. Each criterion may have anchors (what
+  a 1, a 3 and a 5 look like), shown under its scale. The default questions
+  (in Italian) each bring out a criterion's signals. Defaults apply until the
+  admins save their own; "Start from the default grid / questions" brings
+  them back.
 - **The interviewer's panel**, per mentee and project: the questions (opened
   and closed; taken from the admins' list or their own, in their order by drag
   or arrows, notes under each), notes, the transcript (pasted, or a

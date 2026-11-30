@@ -17842,6 +17842,7 @@ textarea.form-input.iv-notes {
   margin-bottom: 16px;
 }
 
+.iv-admin .rv-card-head h2,
 .iv-choices .rv-card-head h2 {
   margin: 0;
   font-family: inherit;
@@ -17906,4 +17907,68 @@ textarea.form-input.iv-notes {
 
 .iv-row-actions .rv-link-btn {
   margin-left: 10px;
+}
+
+/* Anchors: what a 1, a 3 and a 5 look like */
+.iv-anchors summary {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.iv-anchors ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.iv-anchors li {
+  display: flex;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.iv-anchors li strong {
+  flex: none;
+  width: 14px;
+  color: var(--text-tertiary);
+}
+
+.iv-anchors li.is-on {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text-primary);
+}
+
+.iv-anchors li.is-on strong {
+  color: var(--accent-700);
+}
+
+.iv-anchor-edit {
+  display: grid;
+  gap: 4px;
+}
+
+.iv-anchor-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.iv-anchor-field strong {
+  flex: none;
+  width: 14px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.iv-anchor-field .form-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
 }
