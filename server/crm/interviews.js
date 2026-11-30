@@ -54,6 +54,9 @@ const MAX_CRITERIA = 12;
 const MAX_QUESTIONS = 60;
 const MAX_QUESTION = 300;
 const MAX_HELP = 300;
+// The scores a criterion may describe (anchors), and how long each may be.
+const ANCHORS = [1, 3, 5];
+const MAX_ANCHOR = 160;
 const MAX_OWN = 30;
 const MAX_PLAN = MAX_QUESTIONS + MAX_OWN;
 const MAX_NOTES = 20000;
@@ -83,58 +86,104 @@ function realDate(value) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
 }
 
+// The default grid: not how strong someone is today, but how much our
+// mentorship would make them stronger, and how likely they are to succeed.
+// The impact of the mentorship weighs most, the gut feeling least. Each
+// criterion has anchors: what a 1, a 3 and a 5 look like.
 const DEFAULT_CRITERIA = [
   {
-    key: 'motivation',
-    label: 'Motivation',
-    help: 'Why this programme and this project, and how much they care.',
-    weight: 1,
+    key: 'leverage',
+    label: 'Impatto della mentorship',
+    help: 'Quanto la nostra mentorship gli cambierebbe il percorso? Cerca: un divario che un mentor può colmare, cosa farebbe senza di noi, un passo successivo chiaro, se chiede e usa i feedback. Non quanto è forte oggi.',
+    weight: 2,
+    anchors: {
+      1: 'Ci arriverebbe comunque da solo, o non saprebbe cosa farne: la mentorship cambia poco.',
+      3: 'Ne trarrebbe beneficio, ma il passo successivo o il divario da colmare restano vaghi.',
+      5: 'Un divario chiaro che un mentor può colmare, nessun’altra via simile, un piano per dopo; usa i feedback.',
+    },
   },
   {
-    key: 'skills',
-    label: 'Skills for the project',
-    help: 'What they know already, and how quickly they would learn the rest.',
+    key: 'foundations',
+    label: 'Basi e velocità di apprendimento',
+    help: 'Basi sufficienti per partire su questo progetto e, soprattutto, quanto impara in fretta: come reagisce a una domanda di cui non sa la risposta, quanto è concreto su ciò che ha studiato da solo.',
     weight: 1,
+    anchors: {
+      1: 'Mancano le basi per partire, e non mostra come le recupererebbe.',
+      3: 'Basi sufficienti; impara, ma va guidato passo passo.',
+      5: 'Basi solide o lacune colmate in fretta da solo; davanti a ciò che non sa ragiona ad alta voce.',
+    },
   },
   {
-    key: 'communication',
-    label: 'Communication',
-    help: 'Clear, honest about what they do not know, asks good questions.',
+    key: 'drive',
+    label: 'Motivazione e affinità con il progetto',
+    help: 'Perché proprio questo progetto, in modo specifico. Un’idea del primo mese, ore realistiche e ostacoli riconosciuti, va avanti senza essere spinto.',
     weight: 1,
+    anchors: {
+      1: 'Motivazione generica, il progetto vale l’altro; tempo poco realistico.',
+      3: 'Interesse sincero per il progetto, ma piano e tempo ancora vaghi.',
+      5: 'Sa perché proprio questo progetto, ha un’idea del primo mese, tempo realistico e ostacoli messi in conto.',
+    },
   },
   {
-    key: 'commitment',
-    label: 'Time and commitment',
-    help: 'The hours they can give, and whether the plan is realistic.',
-    weight: 1,
+    key: 'gut',
+    label: 'Impressione a pelle',
+    help: 'Ci lavoreresti volentieri, ti fidi che porti a termine? Soggettivo di proposito: pesa meno degli altri.',
+    weight: 0.5,
+    anchors: {
+      1: 'Ho forti dubbi.',
+      3: 'Né sì né no.',
+      5: 'Ci lavorerei subito.',
+    },
   },
 ];
 
+// The default questions, each to bring out the signals of a criterion.
 const DEFAULT_QUESTIONS = [
   {
-    id: 'q_intro',
-    text: 'Tell us about yourself and what brought you to AI safety.',
-    help: '',
-    required: 'all',
-    projects: [],
-  },
-  {
-    id: 'q_project',
-    text: 'Why this project? What would you like to get out of it?',
-    help: '',
-    required: 'all',
-    projects: [],
-  },
-  {
-    id: 'q_time',
-    text: 'How many hours a week can you give, and in which months?',
-    help: '',
+    id: 'q_impara',
+    text: 'Raccontaci qualcosa che hai imparato da solo di recente: come ci sei riuscito?',
+    help: 'Segnale: basi e velocità di apprendimento.',
     required: 'none',
     projects: [],
   },
   {
-    id: 'q_questions',
-    text: 'Do you have questions for us?',
+    id: 'q_progetto',
+    text: 'Perché proprio questo progetto? Cosa faresti nel primo mese?',
+    help: 'Segnale: motivazione e affinità con il progetto.',
+    required: 'all',
+    projects: [],
+  },
+  {
+    id: 'q_traiettoria',
+    text: 'Dove vorresti essere tra un anno, e cosa ti ferma oggi?',
+    help: 'Segnale: impatto della mentorship (il divario che possiamo colmare).',
+    required: 'all',
+    projects: [],
+  },
+  {
+    id: 'q_senza',
+    text: 'Se non venissi selezionato, cosa faresti invece?',
+    help: 'Segnale: impatto della mentorship (cosa cambierebbe senza di noi).',
+    required: 'none',
+    projects: [],
+  },
+  {
+    id: 'q_feedback',
+    text: 'Raccontaci di una volta in cui un feedback ha cambiato il tuo modo di lavorare.',
+    help: 'Segnale: impatto della mentorship (se chiede e usa i feedback).',
+    required: 'none',
+    projects: [],
+  },
+  {
+    id: 'q_tempo',
+    text: 'Quante ore a settimana puoi dedicare, e cosa potrebbe mettersi di mezzo?',
+    help: 'Segnale: motivazione (tempo realistico, ostacoli messi in conto).',
+    required: 'none',
+    projects: [],
+  },
+  {
+    id: 'q_domande',
+    text: 'Hai domande per noi?',
     help: '',
     required: 'none',
     projects: [],
@@ -242,7 +291,18 @@ function cleanCriteria(list) {
     let key = c && typeof c.key === 'string' && KEY.test(c.key) ? c.key : slug(label, 'criterion');
     while (seen.has(key)) key = `${key.slice(0, 27)}_${seen.size}`;
     seen.add(key);
-    return { key, label, help, weight };
+    // What a low, middle and high score look like: optional, each a line.
+    const anchors = {};
+    const given = (c && c.anchors) || {};
+    ANCHORS.forEach((n) => {
+      const t = String(given[n] || '').trim();
+      if (t.length > MAX_ANCHOR)
+        throw new HttpError(400, `${label}: each anchor ${MAX_ANCHOR} characters at most`);
+      if (t) anchors[n] = t;
+    });
+    return Object.keys(anchors).length
+      ? { key, label, help, weight, anchors }
+      : { key, label, help, weight };
   });
   // All at 0 the mean has nothing to weigh: no interview could be done.
   if (!out.some((c) => c.weight > 0))
@@ -1254,6 +1314,7 @@ async function adminPage(user) {
       questions: MAX_QUESTIONS,
       question: MAX_QUESTION,
       help: MAX_HELP,
+      anchor: MAX_ANCHOR,
       weight: MAX_WEIGHT,
       duration: [MIN_DURATION, MAX_DURATION],
     },

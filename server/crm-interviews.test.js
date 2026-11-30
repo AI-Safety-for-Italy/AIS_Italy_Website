@@ -168,6 +168,8 @@ async function call({
   return res;
 }
 
+const qText = (id) => interviews.DEFAULT_QUESTIONS.find((q) => q.id === id).text;
+
 const allScores = (value) => {
   const out = {};
   interviews.DEFAULT_CRITERIA.forEach((c) => {
@@ -313,8 +315,8 @@ test('an interview: the questions every one asks stay, own questions, notes, the
   assert.deepEqual(
     first.items.map((i) => [i.id, i.required]),
     [
-      ['q_intro', true],
-      ['q_project', true],
+      ['q_progetto', true],
+      ['q_traiettoria', true],
     ]
   );
 
@@ -327,17 +329,17 @@ test('an interview: the questions every one asks stay, own questions, notes, the
       project: 'o_evals',
       key: key('Lia'),
       own: [{ id: 'own_paper', text: 'Quale paper ti ha colpito?' }],
-      plan: ['q_questions', 'own_paper'],
+      plan: ['q_domande', 'own_paper'],
       notesByItem: { own_paper: 'Ha citato il paper sui sleeper agents.' },
       notes: 'Molto preparata.',
       transcript: 'WEBVTT\n\n00:00.000 --> 00:02.000\nBuongiorno!',
-      scores: { motivation: 5 },
+      scores: { leverage: 5 },
     },
   });
   assert.equal(saved.statusCode, 200, JSON.stringify(saved.body));
   assert.deepEqual(
     (await call({ url, user: ivo })).body.items.map((i) => i.id),
-    ['q_intro', 'q_project', 'q_questions', 'own_paper']
+    ['q_progetto', 'q_traiettoria', 'q_domande', 'own_paper']
   );
   assert.equal(saved.body.state, 'started');
   assert.equal(saved.body.mean, null);
@@ -516,56 +518,51 @@ test('a plan for the project: every interview starts from it until changed there
   assert.equal(page.saved, false);
   assert.deepEqual(
     page.items.map((i) => i.id),
-    ['q_intro', 'q_project']
+    ['q_progetto', 'q_traiettoria']
   );
   // Required ones left out come back first; own questions and order kept.
   const own = [{ id: 'own_red', text: 'Hai fatto red teaming?' }];
   const saved = await interviews.savePlan(ivo, {
     project: 'o_evals',
-    plan: ['own_red', 'q_time'],
+    plan: ['own_red', 'q_tempo'],
     own,
   });
   assert.deepEqual(
     saved.items.map((i) => i.id),
-    ['q_intro', 'q_project', 'own_red', 'q_time']
+    ['q_progetto', 'q_traiettoria', 'own_red', 'q_tempo']
   );
   const order = async (name) =>
     (await interviews.session(ivo, { interviewer: true }, { project: 'o_evals', key: key(name) }))
       .items;
   assert.deepEqual(
     (await order('Lia')).map((i) => i.text),
-    [
-      interviews.DEFAULT_QUESTIONS[0].text,
-      interviews.DEFAULT_QUESTIONS[1].text,
-      'Hai fatto red teaming?',
-      interviews.DEFAULT_QUESTIONS[2].text,
-    ]
+    [qText('q_progetto'), qText('q_traiettoria'), 'Hai fatto red teaming?', qText('q_tempo')]
   );
   // Scores, notes and ticks do not change the list; reordering it does.
   await interviews.save(ivo, {
     project: 'o_evals',
     key: key('Lia'),
-    scores: { motivation: 3 },
-    notesByItem: { q_intro: 'Fisica.' },
-    asked: { q_intro: true },
+    scores: { leverage: 3 },
+    notesByItem: { q_progetto: 'Fisica.' },
+    asked: { q_progetto: true },
   });
   await interviews.save(ivo, {
     project: 'o_evals',
     key: key('Nina'),
-    plan: ['own_red', 'q_time'],
+    plan: ['own_red', 'q_tempo'],
     notesByItem: { own_red: 'Sì, due volte.' },
   });
-  await interviews.savePlan(ivo, { project: 'o_evals', plan: ['q_questions'], own: [] });
+  await interviews.savePlan(ivo, { project: 'o_evals', plan: ['q_domande'], own: [] });
   const lia = await order('Lia');
   assert.deepEqual(
     lia.map((i) => i.id),
-    ['q_intro', 'q_project', 'q_questions']
+    ['q_progetto', 'q_traiettoria', 'q_domande']
   );
   assert.equal(lia[0].note, 'Fisica.');
   const nina = await order('Nina');
   assert.deepEqual(
     nina.map((i) => i.id),
-    ['q_intro', 'q_project', 'own_red', 'q_time']
+    ['q_progetto', 'q_traiettoria', 'own_red', 'q_tempo']
   );
   assert.equal(nina[2].note, 'Sì, due volte.');
   assert.equal((await interviews.planPage(ivo, 'o_evals')).changed, 1);
@@ -585,18 +582,18 @@ test('the timer counts while it runs, stops when done; questions marked as asked
   r = await interviews.save(ivo, { ...target, timer: 'start' });
   r = await interviews.save(ivo, { ...target, scores: allScores(4), done: true });
   assert.equal(r.timer.running, false);
-  r = await interviews.save(ivo, { ...target, asked: { q_intro: 95, q_project: true } });
-  assert.deepEqual(r.asked, { q_intro: 95, q_project: true });
-  r = await interviews.save(ivo, { ...target, asked: { q_project: false } });
-  assert.deepEqual(r.asked, { q_intro: 95 });
+  r = await interviews.save(ivo, { ...target, asked: { q_progetto: 95, q_traiettoria: true } });
+  assert.deepEqual(r.asked, { q_progetto: 95, q_traiettoria: true });
+  r = await interviews.save(ivo, { ...target, asked: { q_traiettoria: false } });
+  assert.deepEqual(r.asked, { q_progetto: 95 });
   await assert.rejects(interviews.save(ivo, { ...target, timer: 'fly' }), (e) => e.status === 400);
   await assert.rejects(
-    interviews.save(ivo, { ...target, asked: { q_intro: -1 } }),
+    interviews.save(ivo, { ...target, asked: { q_progetto: -1 } }),
     (e) => e.status === 400
   );
   const s = await interviews.session(ivo, { interviewer: true }, target);
   assert.ok(s.timer.seconds >= 90);
-  assert.deepEqual(s.asked, { q_intro: 95 });
+  assert.deepEqual(s.asked, { q_progetto: 95 });
   assert.equal(s.duration, 30);
   await interviews.saveSettings(bea, { duration: 45 });
   assert.equal((await interviews.getSettings()).duration, 45);
@@ -616,7 +613,7 @@ test('the planned length: the admins’, an interviewer’s for a project, for o
   await interviews.savePlan(ivo, { project: 'o_evals', plan: [], own: [], duration: 25 });
   assert.deepEqual(await length(), [25, 'plan', 25]);
   // Saving the list without a length keeps it.
-  await interviews.savePlan(ivo, { project: 'o_evals', plan: ['q_time'], own: [] });
+  await interviews.savePlan(ivo, { project: 'o_evals', plan: ['q_tempo'], own: [] });
   assert.equal((await interviews.planPage(ivo, 'o_evals')).duration, 25);
   await interviews.save(ivo, { ...target, duration: 60 });
   assert.deepEqual(await length(), [60, 'interview', 25]);
@@ -767,7 +764,7 @@ test('a shortlist given to someone else, with or without the interviews started'
     project: 'o_evals',
     key: key('Lia'),
     notes: 'Note di Ivo.',
-    notesByItem: { q_intro: 'Fisica.' },
+    notesByItem: { q_progetto: 'Fisica.' },
     scores: allScores(5),
   });
   await interviews.save(ivo, { project: 'o_evals', key: key('Nina'), notes: 'Nina, di Ivo.' });
@@ -837,4 +834,36 @@ test('a shortlist given to someone else, with or without the interviews started'
     interviews.reassign(bea, { id: back.id, interviewerId: ivo.id }),
     (e) => e.status === 400
   );
+});
+
+test('the default grid: in Italian, the mentorship weighing most, anchors kept and checked', async () => {
+  const { bea } = await cast();
+  const g = await interviews.getSettings();
+  assert.deepEqual(
+    g.criteria.map((c) => [c.key, c.weight]),
+    [
+      ['leverage', 2],
+      ['foundations', 1],
+      ['drive', 1],
+      ['gut', 0.5],
+    ]
+  );
+  assert.ok(g.criteria.every((c) => c.anchors[1] && c.anchors[3] && c.anchors[5]));
+  assert.deepEqual(
+    interviews.requiredFor(g, 'o_evals').map((q) => q.id),
+    ['q_progetto', 'q_traiettoria']
+  );
+  // Saved as they are, anchors included; an anchor too long is refused.
+  await interviews.saveSettings(bea, { criteria: g.criteria });
+  assert.deepEqual((await interviews.getSettings()).criteria, g.criteria);
+  const long = interviews.DEFAULT_CRITERIA.map((c) => ({ ...c, anchors: { 5: 'x'.repeat(200) } }));
+  await assert.rejects(interviews.saveSettings(bea, { criteria: long }), (e) => e.status === 400);
+  // Anchors are optional.
+  const bare = interviews.DEFAULT_CRITERIA.map((c) => {
+    const out = { ...c };
+    delete out.anchors;
+    return out;
+  });
+  await interviews.saveSettings(bea, { criteria: bare });
+  assert.equal((await interviews.getSettings()).criteria[0].anchors, undefined);
 });
