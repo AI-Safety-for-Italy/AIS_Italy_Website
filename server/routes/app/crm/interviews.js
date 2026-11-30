@@ -12,6 +12,7 @@
 //   PUT  ?action=plan { project, plan, own, duration?: minutes|null }         (interviewer)
 //   GET  ?action=admin                     -> setup, interviewers, projects, progress (admin)
 //   GET  ?action=scores                    -> the interviews' means by mentee (admin)
+//   GET  ?action=export                    -> every interview as CSV, a backup (admin)
 //   PUT  ?action=settings { criteria?, questions?, weight?, duration?, projects?, version? }
 //        (admin; 409 if stale; projects: the ids with interviews, or null for all)
 //   POST ?action=interviewers { add | remove: userId }                     (admin)
@@ -45,6 +46,14 @@ module.exports = route({
     } else if (action === 'scores') {
       interviews.requireAdmin(role);
       sendJson(res, 200, await interviews.scores(user));
+    } else if (action === 'export') {
+      interviews.requireAdmin(role);
+      const { filename, csv } = await interviews.exportCsv(user);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(csv);
     } else if (action === 'plan') {
       sendJson(res, 200, await interviews.planPage(user, project));
     } else if (action === 'session') {

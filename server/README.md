@@ -326,6 +326,13 @@ admins and to the interviewers (`areas.interviews` from `/api/auth`).
 - **Emptying an interview** deletes it (scores, notes, transcript, questions,
   timer): an interviewer their own, an admin anyone's (Progress, or the
   interview read only).
+- **Download CSV** (Progress, `GET ?action=export`, admins only) gives every
+  interview written, of every project, as a backup by hand: project, mentee,
+  interviewer, state, date, minutes, one column per criterion (the current
+  ones, then any since removed), the mean, the comment, the notes, the notes
+  by question and the transcript, decrypted. Cells that would run as formulas
+  are made text. It is on the audit trail (`review-interview-export`); the
+  file holds personal data in clear, to keep somewhere safe.
 - **The default grid** (`DEFAULT_CRITERIA`, in Italian) looks for who our
   mentorship would make stronger, not only who is strongest today: impact of
   the mentorship ×2, foundations and learning speed ×1, motivation and fit
