@@ -110,9 +110,27 @@
           { token: data.token }
         );
       },
-      upload: function (ticket, blob) {
+      // With a store (question.upload), straight to it; else through the site.
+      upload: function (question, blob) {
+        if (question.upload) {
+          var headers = { 'x-content-type': blob.type };
+          Object.keys(question.upload.headers).forEach(function (k) {
+            headers[k] = question.upload.headers[k];
+          });
+          return window
+            .fetch(question.upload.url, { method: 'PUT', headers: headers, body: blob })
+            .then(function (res) {
+              if (!res.ok)
+                throw new Error(
+                  document.documentElement.lang === 'it'
+                    ? 'Caricamento non riuscito: riprova.'
+                    : 'The upload did not work: try again.'
+                );
+              return { videoId: question.videoId };
+            });
+        }
         return window
-          .fetch('/api/form-video?ticket=' + encodeURIComponent(ticket), {
+          .fetch('/api/form-video?ticket=' + encodeURIComponent(question.ticket), {
             method: 'PUT',
             headers: { 'Content-Type': blob.type },
             body: blob,

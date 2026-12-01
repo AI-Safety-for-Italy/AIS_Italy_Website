@@ -708,7 +708,8 @@ async function publicView(slug) {
 
 /**
  * A video question as the person starts recording: its prompt, how long they
- * have and a ticket to upload the recording. Needs the token publicView gave.
+ * have and how to upload the recording (video.issue). Needs the token
+ * publicView gave.
  */
 async function startVideo(slug, itemId, token) {
   const form = await bySlug(slug);
@@ -717,10 +718,11 @@ async function startVideo(slug, itemId, token) {
   const schema = await schemaOf(form.id, form.current_version);
   const item = schema.items.find((i) => i.id === itemId && i.type === 'video');
   if (!item) throw new HttpError(404, 'No such question');
+  if (!video.enabled()) throw new HttpError(404, 'Video answers are not available here');
   return {
     prompt: item.prompt,
     seconds: item.seconds,
-    ticket: video.issueTicket(form.id, item.id),
+    ...(await video.issue(form.id, item.id)),
   };
 }
 
@@ -728,7 +730,7 @@ async function startVideo(slug, itemId, token) {
 async function videoOf(user, id, responseId, itemId) {
   const data = await responses(user, id, { record: false });
   const answer = data.responses.find((r) => r.id === responseId);
-  const found = answer && video.find(data.form.id, String(itemId), answer.answers[itemId]);
+  const found = answer && (await video.find(data.form.id, String(itemId), answer.answers[itemId]));
   if (!found) throw new HttpError(404, 'No such video');
   return found;
 }
@@ -756,7 +758,7 @@ async function submit(slug, body, ip) {
   const { answers, email } = schemaLib.cleanAnswers(schema, b.answers);
   for (const item of schema.items) {
     if (item.type !== 'video' || !answers[item.id]) continue;
-    if (!video.enabled() || !video.find(form.id, item.id, answers[item.id]))
+    if (!video.enabled() || !(await video.find(form.id, item.id, answers[item.id])))
       throw new HttpError(400, 'Some answers need a look', {
         errors: { [item.id]: 'Record your video' },
       });

@@ -847,11 +847,11 @@
         status.textContent = T.done;
       }
 
-      function upload(ticket, blob) {
+      function upload(question, blob) {
         button.hidden = true;
         status.textContent = T.uploading;
         opts.video
-          .upload(ticket, blob)
+          .upload(question, blob)
           .then(function (result) {
             values[item.id] = result.videoId;
             delete pending[item.id];
@@ -865,7 +865,7 @@
             button.disabled = false;
             button.hidden = false;
             button.onclick = function () {
-              upload(ticket, blob);
+              upload(question, blob);
             };
           });
       }
@@ -895,7 +895,7 @@
           var blob = new window.Blob(chunks, { type: recorder.mimeType.split(';')[0] });
           release();
           clock.hidden = true;
-          upload(question.ticket, blob);
+          upload(question, blob);
         };
         function stop() {
           if (recorder.state !== 'inactive') recorder.stop();

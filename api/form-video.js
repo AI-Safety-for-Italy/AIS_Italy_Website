@@ -1,7 +1,10 @@
-// PROOF OF CONCEPT, local only (server/forms/video.js): /api/form-video
-//   POST ?f=<slug>&q=<question>  { token }  -> { prompt, seconds, ticket }
-//   PUT  ?ticket=…   the recording as the body   -> { videoId }
-//   GET  ?form=…&response=…&q=…  signed in, may read the form -> the video
+// PROOF OF CONCEPT (server/forms/video.js): /api/form-video
+//   POST ?f=<slug>&q=<question>  { token }
+//        -> { prompt, seconds, ticket } on this machine,
+//           { prompt, seconds, videoId, upload: { url, headers } } with Blob
+//   PUT  ?ticket=…   the recording as the body   -> { videoId } (this machine)
+//   GET  ?form=…&response=…&q=…  signed in, may read the form -> the video,
+//        or a redirect to a short-lived address in Blob
 const fs = require('fs');
 const { route, sendJson, readJson, getQuery, HttpError } = require('../server/http');
 const { requireUser } = require('../server/auth');
@@ -43,7 +46,11 @@ const handler = route({
     const user = await requireUser(req);
     const { form, response, q } = getQuery(req);
     const found = await forms.videoOf(user, form, response, q);
-    send(req, res, found);
+    if (found.file) return send(req, res, found);
+    res.statusCode = 302;
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Location', await video.link(found));
+    res.end();
   },
 });
 
