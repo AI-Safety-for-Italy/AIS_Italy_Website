@@ -325,6 +325,8 @@
     var values = opts.values || (opts.preview ? {} : restore(opts.draftKey));
     opts.values = values;
     var fields = {};
+    // Video questions recording or not uploaded yet: the form waits for them.
+    var pending = {};
     var page = 0;
     var pages = pagesOf(schema);
 
@@ -793,6 +795,217 @@
       };
     }
 
+    // PROOF OF CONCEPT: camera check, then the question appears and the
+    // recording starts with it. One take; opts.video talks to the server.
+    function videoField(item) {
+      var it = lang === 'it';
+      var T = {
+        intro: it
+          ? 'La domanda compare quando inizi a registrare. Hai ' +
+            (item.seconds || 120) +
+            ' secondi e un solo tentativo. Prima controlla camera e microfono.'
+          : 'The question appears when you start recording. You have ' +
+            (item.seconds || 120) +
+            ' seconds and one take. Check your camera and microphone first.',
+        camera: it ? 'Attiva camera e microfono' : 'Turn on camera and microphone',
+        start: it ? 'Mostra la domanda e registra' : 'Show the question and record',
+        stop: it ? 'Ho finito' : 'I am done',
+        uploading: it ? 'Carico il video…' : 'Uploading your video…',
+        done: it ? 'Video caricato.' : 'Video uploaded.',
+        retry: it ? 'Riprova a caricare' : 'Try the upload again',
+        noCamera: it
+          ? 'Non riesco ad accedere a camera e microfono: controlla i permessi del browser.'
+          : 'The camera and microphone cannot be reached: check the browser permissions.',
+        noSupport: it
+          ? 'Questo browser non può registrare video.'
+          : 'This browser cannot record video.',
+      };
+      var box = h('div', { class: 'fm-video' });
+      var status = h('p', { class: 'fm-video-status', 'aria-live': 'polite' });
+      var prompt = h('p', { class: 'fm-video-prompt', hidden: true });
+      var clock = h('p', { class: 'fm-video-clock', hidden: true });
+      var screen = h('video', { class: 'fm-video-screen', playsinline: true, hidden: true });
+      screen.muted = true;
+      var button = h('button', { type: 'button', class: 'btn btn-outline' }, T.camera);
+      var stream = null;
+
+      function release() {
+        if (stream)
+          stream.getTracks().forEach(function (track) {
+            track.stop();
+          });
+        stream = null;
+        screen.srcObject = null;
+        screen.hidden = true;
+      }
+
+      function finished() {
+        release();
+        prompt.hidden = true;
+        clock.hidden = true;
+        button.hidden = true;
+        status.textContent = T.done;
+      }
+
+      function upload(ticket, blob) {
+        button.hidden = true;
+        status.textContent = T.uploading;
+        opts.video
+          .upload(ticket, blob)
+          .then(function (result) {
+            values[item.id] = result.videoId;
+            delete pending[item.id];
+            show(item.id, null);
+            changed();
+            finished();
+          })
+          .catch(function (err) {
+            status.textContent = err.message;
+            button.textContent = T.retry;
+            button.disabled = false;
+            button.hidden = false;
+            button.onclick = function () {
+              upload(ticket, blob);
+            };
+          });
+      }
+
+      function record(question) {
+        var type = [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm',
+          'video/mp4',
+        ].filter(function (m) {
+          return window.MediaRecorder.isTypeSupported(m);
+        })[0];
+        var recorder = new window.MediaRecorder(stream, {
+          mimeType: type,
+          videoBitsPerSecond: 600000,
+          audioBitsPerSecond: 64000,
+        });
+        var chunks = [];
+        var end = Date.now() + question.seconds * 1000;
+        var timer = null;
+        recorder.ondataavailable = function (e) {
+          if (e.data.size) chunks.push(e.data);
+        };
+        recorder.onstop = function () {
+          clearInterval(timer);
+          var blob = new window.Blob(chunks, { type: recorder.mimeType.split(';')[0] });
+          release();
+          clock.hidden = true;
+          upload(question.ticket, blob);
+        };
+        function stop() {
+          if (recorder.state !== 'inactive') recorder.stop();
+        }
+        function tick() {
+          // The form was drawn again (another language): let the camera go.
+          if (!box.isConnected) {
+            clearInterval(timer);
+            recorder.onstop = null;
+            stop();
+            release();
+            return;
+          }
+          var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+          clock.textContent =
+            '● ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
+          if (!left) stop();
+        }
+        prompt.textContent = t(question.prompt);
+        prompt.hidden = false;
+        clock.hidden = false;
+        status.textContent = '';
+        button.textContent = T.stop;
+        button.disabled = false;
+        button.onclick = function () {
+          button.disabled = true;
+          stop();
+        };
+        recorder.start(1000);
+        tick();
+        timer = setInterval(tick, 250);
+      }
+
+      // Why the camera did not open, by the name of the browser's error.
+      function reason(name) {
+        if (name === 'NotAllowedError')
+          return it
+            ? 'Accesso negato: consenti camera e microfono dall’icona accanto all’indirizzo (e nelle impostazioni di privacy del computer), poi riprova.'
+            : 'Access denied: allow camera and microphone from the icon next to the address (and in your computer’s privacy settings), then try again.';
+        if (name === 'NotFoundError')
+          return it
+            ? 'Non trovo una camera o un microfono collegati.'
+            : 'No camera or microphone was found.';
+        if (name === 'NotReadableError' || name === 'AbortError')
+          return it
+            ? 'La camera o il microfono non partono: chiudi le altre app o schede che li usano, poi riprova.'
+            : 'The camera or microphone does not start: close other apps or tabs using them, then try again.';
+        return T.noCamera + ' (' + name + ')';
+      }
+
+      function turnOn() {
+        if (!navigator.mediaDevices || !window.MediaRecorder) {
+          status.textContent = T.noSupport;
+          return;
+        }
+        button.disabled = true;
+        status.textContent = it
+          ? 'Aspetto camera e microfono: se il browser lo chiede, consenti l’accesso.'
+          : 'Waiting for camera and microphone: if the browser asks, allow access.';
+        // The browser may never answer (a prompt left unseen, a camera that
+        // hangs): say so instead of waiting for ever.
+        var slow = setTimeout(function () {
+          status.textContent = it
+            ? 'Ancora nessuna risposta. Controlla l’icona accanto all’indirizzo e chiudi le altre app che usano la camera; se non cambia nulla, ricarica la pagina.'
+            : 'Still no answer. Check the icon next to the address and close other apps using the camera; if nothing changes, reload the page.';
+        }, 8000);
+        navigator.mediaDevices
+          .getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: true,
+          })
+          .then(function (media) {
+            clearTimeout(slow);
+            stream = media;
+            screen.srcObject = media;
+            screen.hidden = false;
+            screen.play();
+            status.textContent = '';
+            button.textContent = T.start;
+            button.disabled = false;
+            button.onclick = function () {
+              button.disabled = true;
+              pending[item.id] = true;
+              opts.video
+                .start(item.id)
+                .then(record)
+                .catch(function (err) {
+                  delete pending[item.id];
+                  status.textContent = err.message;
+                  button.disabled = false;
+                });
+            };
+          })
+          .catch(function (err) {
+            clearTimeout(slow);
+            status.textContent = reason(err && err.name);
+            button.disabled = false;
+          });
+      }
+
+      status.textContent = T.intro;
+      button.onclick = turnOn;
+      if (!opts.video) button.disabled = true; // the editor's preview
+      if (values[item.id]) finished();
+      [prompt, screen, clock, status, button].forEach(function (el) {
+        box.appendChild(el);
+      });
+      return { control: box, focus: button };
+    }
+
     function build(item) {
       var el = buildItem(item);
       if (el) cards[item.id] = el;
@@ -817,6 +1030,7 @@
       else if (item.type === 'scale') made = scaleField(item);
       else if (item.type === 'yes_no') made = yesNoField(item);
       else if (item.type === 'consent') made = consentField(item);
+      else if (item.type === 'video') made = videoField(item);
       else return null;
       var error = errorBox();
       var labelId = 'fm-label-' + item.id;
@@ -864,6 +1078,10 @@
     // ── Checks (to help; the server checks again) ─────────────────────────
 
     function check(item) {
+      if (pending[item.id])
+        return lang === 'it'
+          ? 'Prima di andare avanti, termina la registrazione e aspetta che il video sia caricato.'
+          : 'Before going on, finish recording and wait for the video to upload.';
       var v = values[item.id];
       var empty =
         v === undefined ||
@@ -960,9 +1178,14 @@
       ? null
       : h('input', {
           type: 'text',
-          name: 'website',
+          // A name that means nothing, and the marks password managers heed:
+          // filled in for a person, their answer would be dropped as a bot's.
+          name: 'fm_check',
           tabindex: '-1',
           autocomplete: 'off',
+          'data-1p-ignore': true,
+          'data-bwignore': 'true',
+          'data-lpignore': 'true',
           'aria-hidden': 'true',
         });
     var formError = h('p', { class: 'fm-form-error', role: 'alert', hidden: true }, S.fix);

@@ -75,6 +75,7 @@
     M.formPage(view, data.schema, {
       lang: lang,
       closesAt: data.closesAt,
+      video: videoCalls(data),
       draftKey: 'form-draft:' + data.slug,
       onLang: function (code) {
         try {
@@ -97,6 +98,33 @@
         });
       },
     });
+  }
+
+  // A video question: its prompt on start, then the recording as it is.
+  function videoCalls(data) {
+    return {
+      start: function (itemId) {
+        return M.api(
+          'POST',
+          '/api/form-video?f=' + encodeURIComponent(slug) + '&q=' + encodeURIComponent(itemId),
+          { token: data.token }
+        );
+      },
+      upload: function (ticket, blob) {
+        return window
+          .fetch('/api/form-video?ticket=' + encodeURIComponent(ticket), {
+            method: 'PUT',
+            headers: { 'Content-Type': blob.type },
+            body: blob,
+          })
+          .then(function (res) {
+            return res.json().then(function (body) {
+              if (!res.ok) throw new Error(body.error);
+              return body;
+            });
+          });
+      },
+    };
   }
 
   var guess = linked || (/^it\b/i.test(navigator.language || '') ? 'it' : 'en');

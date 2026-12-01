@@ -269,6 +269,7 @@
           .join(', ');
       if (q.type === 'yes_no') return v === 'yes' ? 'Yes' : 'No';
       if (q.type === 'consent') return 'Accepted';
+      if (q.type === 'video') return 'Video';
       if (q.type === 'scale') return v + ' / ' + q.max;
       return String(v);
     }
@@ -1028,6 +1029,27 @@
           h('span', null, 'accepted, out of ' + filtered(q.id, false).length + ' answers shown')
         );
       }
+      if (q.type === 'video') {
+        return h(
+          'div',
+          { class: 'fr-consent' },
+          h('span', null, 'Watch:'),
+          answered.map(function (r) {
+            return h(
+              'button',
+              {
+                type: 'button',
+                class: 'fr-open',
+                title: 'Open this answer',
+                onclick: function () {
+                  open(r.id);
+                },
+              },
+              '#' + numberOf[r.id]
+            );
+          })
+        );
+      }
       // Text, email, link
       var texts = answered.map(function (r) {
         return { text: String(r.answers[q.id]), r: r };
@@ -1475,7 +1497,14 @@
               'div',
               { class: 'fr-answer' },
               h('span', { class: 'fr-num', 'aria-hidden': 'true' }, n < 10 ? '0' + n : String(n)),
-              h('div', null, h('p', { class: 'fr-q' }, t(item.label) || item.id), value(q, v))
+              h(
+                'div',
+                null,
+                h('p', { class: 'fr-q' }, t(item.label) || item.id),
+                // A video's question, as the version this person answered had it.
+                item.prompt ? h('p', { class: 'fr-q' }, t(item.prompt)) : null,
+                value(q, v, r)
+              )
             )
           );
         });
@@ -1483,9 +1512,40 @@
       return h('article', { class: 'fr-detail' }, head, bar, answers);
     }
 
-    function value(q, v) {
+    // A browser's recording does not say how long it is: seeking far past the
+    // end makes the player find out, then it goes back to the start.
+    function videoPlayer(src) {
+      var player = h('video', { class: 'fr-video', controls: true, preload: 'metadata', src: src });
+      player.addEventListener(
+        'loadedmetadata',
+        function () {
+          if (player.duration !== Infinity) return;
+          player.addEventListener(
+            'seeked',
+            function () {
+              player.currentTime = 0;
+            },
+            { once: true }
+          );
+          player.currentTime = 1e7;
+        },
+        { once: true }
+      );
+      return player;
+    }
+
+    function value(q, v, r) {
       if (v === undefined || v === null || v === '')
         return h('p', { class: 'fr-a is-empty' }, 'No answer');
+      if (q.type === 'video')
+        return videoPlayer(
+          '/api/form-video?form=' +
+            encodeURIComponent(formId) +
+            '&response=' +
+            encodeURIComponent(r.id) +
+            '&q=' +
+            encodeURIComponent(q.id)
+        );
       if (CHOICE.indexOf(q.type) !== -1) {
         var tags = (v.selected || []).map(function (id) {
           return h('span', { class: 'fr-tag' }, optionLabel(q, id));
