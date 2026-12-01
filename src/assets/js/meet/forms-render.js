@@ -960,9 +960,14 @@
       ? null
       : h('input', {
           type: 'text',
-          name: 'website',
+          // A name that means nothing, and the marks password managers heed:
+          // filled in for a person, their answer would be dropped as a bot's.
+          name: 'fm_check',
           tabindex: '-1',
           autocomplete: 'off',
+          'data-1p-ignore': true,
+          'data-bwignore': 'true',
+          'data-lpignore': 'true',
           'aria-hidden': 'true',
         });
     var formError = h('p', { class: 'fm-form-error', role: 'alert', hidden: true }, S.fix);
