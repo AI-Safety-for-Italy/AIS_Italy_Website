@@ -327,6 +327,8 @@
     var fields = {};
     // Video questions recording or not uploaded yet: the form waits for them.
     var pending = {};
+    // Video questions whose one retake is spent.
+    var retaken = {};
     var page = 0;
     var pages = pagesOf(schema);
 
@@ -795,20 +797,34 @@
       };
     }
 
-    // PROOF OF CONCEPT: camera check, then the question appears and the
-    // recording starts with it. One take; opts.video talks to the server.
+    // PROOF OF CONCEPT: camera check, then the question appears, a countdown
+    // (item.prepare) and the recording. One take, or two with item.retake;
+    // opts.video talks to the server.
     function videoField(item) {
       var it = lang === 'it';
+      var seconds = item.seconds || 120;
+      var prepare = item.prepare == null ? 10 : item.prepare;
       var T = {
         intro: it
-          ? 'La domanda compare quando inizi a registrare. Hai ' +
-            (item.seconds || 120) +
-            ' secondi e un solo tentativo. Prima controlla camera e microfono.'
-          : 'The question appears when you start recording. You have ' +
-            (item.seconds || 120) +
-            ' seconds and one take. Check your camera and microphone first.',
+          ? 'La domanda compare quando inizi. ' +
+            (prepare ? 'Hai ' + prepare + ' secondi per prepararti, poi ' : 'Poi ') +
+            seconds +
+            ' secondi per rispondere. ' +
+            (item.retake ? 'Puoi ricominciare una volta sola.' : 'Hai un solo tentativo.') +
+            ' Prima controlla camera e microfono.'
+          : 'The question appears when you start. ' +
+            (prepare ? 'You have ' + prepare + ' seconds to get ready, then ' : 'Then ') +
+            seconds +
+            ' seconds to answer. ' +
+            (item.retake ? 'You can start again once.' : 'You have one take.') +
+            ' Check your camera and microphone first.',
         camera: it ? 'Attiva camera e microfono' : 'Turn on camera and microphone',
-        start: it ? 'Mostra la domanda e registra' : 'Show the question and record',
+        start: it ? 'Mostra la domanda' : 'Show the question',
+        startAgain: it ? 'Mostra la domanda e riparti' : 'Show the question and start again',
+        ready: it ? 'La registrazione parte tra ' : 'Recording starts in ',
+        now: it ? 'Inizia ora' : 'Start now',
+        again: it ? 'Ricomincia (una volta sola)' : 'Start again (once only)',
+        redo: it ? 'Rifai il video (una volta sola)' : 'Record it again (once only)',
         stop: it ? 'Ho finito' : 'I am done',
         uploading: it ? 'Carico il video…' : 'Uploading your video…',
         done: it ? 'Video caricato.' : 'Video uploaded.',
@@ -827,7 +843,13 @@
       var screen = h('video', { class: 'fm-video-screen', playsinline: true, hidden: true });
       screen.muted = true;
       var button = h('button', { type: 'button', class: 'btn btn-outline' }, T.camera);
+      // The one retake, while getting ready or recording.
+      var again = h('button', { type: 'button', class: 'btn btn-outline', hidden: true }, T.again);
       var stream = null;
+
+      function canRetake() {
+        return Boolean(item.retake && !retaken[item.id] && opts.video);
+      }
 
       function release() {
         if (stream)
@@ -843,12 +865,22 @@
         release();
         prompt.hidden = true;
         clock.hidden = true;
-        button.hidden = true;
+        again.hidden = true;
         status.textContent = T.done;
+        // Done, and the retake left: record again, from the camera on. The
+        // video sent stays the answer until a new one is uploaded.
+        button.hidden = !canRetake();
+        button.disabled = false;
+        button.textContent = T.redo;
+        button.onclick = function () {
+          retaken[item.id] = true;
+          turnOn();
+        };
       }
 
       function upload(question, blob) {
         button.hidden = true;
+        again.hidden = true;
         status.textContent = T.uploading;
         opts.video
           .upload(question, blob)
@@ -870,63 +902,103 @@
           });
       }
 
-      function record(question) {
-        var type = [
-          'video/webm;codecs=vp9,opus',
-          'video/webm;codecs=vp8,opus',
-          'video/webm',
-          'video/mp4',
-        ].filter(function (m) {
-          return window.MediaRecorder.isTypeSupported(m);
-        })[0];
-        var recorder = new window.MediaRecorder(stream, {
-          mimeType: type,
-          videoBitsPerSecond: 600000,
-          audioBitsPerSecond: 64000,
-        });
-        var chunks = [];
-        var end = Date.now() + question.seconds * 1000;
+      function clockText(left) {
+        return Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
+      }
+
+      // The question, then the countdown to get ready, then the recording.
+      function begin(question) {
         var timer = null;
-        recorder.ondataavailable = function (e) {
-          if (e.data.size) chunks.push(e.data);
-        };
-        recorder.onstop = function () {
+        var recorder = null;
+        // The form was drawn again (another language): let the camera go.
+        function gone() {
+          if (box.isConnected) return false;
           clearInterval(timer);
-          var blob = new window.Blob(chunks, { type: recorder.mimeType.split(';')[0] });
-          release();
-          clock.hidden = true;
-          upload(question, blob);
-        };
-        function stop() {
-          if (recorder.state !== 'inactive') recorder.stop();
-        }
-        function tick() {
-          // The form was drawn again (another language): let the camera go.
-          if (!box.isConnected) {
-            clearInterval(timer);
+          if (recorder) {
             recorder.onstop = null;
-            stop();
-            release();
-            return;
+            if (recorder.state !== 'inactive') recorder.stop();
           }
-          var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-          clock.textContent =
-            '● ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
-          if (!left) stop();
+          release();
+          return true;
         }
+        again.hidden = !canRetake();
+        again.disabled = false;
+        again.onclick = function () {
+          retaken[item.id] = true;
+          clearInterval(timer);
+          if (recorder) {
+            recorder.onstop = null;
+            if (recorder.state !== 'inactive') recorder.stop();
+          }
+          begin(question);
+        };
         prompt.textContent = t(question.prompt);
         prompt.hidden = false;
         clock.hidden = false;
         status.textContent = '';
-        button.textContent = T.stop;
+        if (!prepare) return record();
+        var go = Date.now() + prepare * 1000;
+        function wait() {
+          if (gone()) return;
+          var left = Math.max(0, Math.ceil((go - Date.now()) / 1000));
+          clock.textContent = T.ready + left;
+          if (!left) {
+            clearInterval(timer);
+            record();
+          }
+        }
+        button.textContent = T.now;
         button.disabled = false;
         button.onclick = function () {
-          button.disabled = true;
-          stop();
+          clearInterval(timer);
+          record();
         };
-        recorder.start(1000);
-        tick();
-        timer = setInterval(tick, 250);
+        wait();
+        timer = setInterval(wait, 250);
+
+        function record() {
+          var type = [
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm',
+            'video/mp4',
+          ].filter(function (m) {
+            return window.MediaRecorder.isTypeSupported(m);
+          })[0];
+          recorder = new window.MediaRecorder(stream, {
+            mimeType: type,
+            videoBitsPerSecond: 600000,
+            audioBitsPerSecond: 64000,
+          });
+          var chunks = [];
+          var end = Date.now() + question.seconds * 1000;
+          recorder.ondataavailable = function (e) {
+            if (e.data.size) chunks.push(e.data);
+          };
+          recorder.onstop = function () {
+            clearInterval(timer);
+            var blob = new window.Blob(chunks, { type: recorder.mimeType.split(';')[0] });
+            release();
+            clock.hidden = true;
+            upload(question, blob);
+          };
+          function tick() {
+            if (gone()) return;
+            var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+            clock.textContent = '● ' + clockText(left);
+            if (!left && recorder.state !== 'inactive') recorder.stop();
+          }
+          button.textContent = T.stop;
+          button.disabled = false;
+          button.onclick = function () {
+            button.disabled = true;
+            again.hidden = true;
+            if (recorder.state !== 'inactive') recorder.stop();
+          };
+          recorder.start(1000);
+          tick();
+          timer = setInterval(tick, 250);
+        }
       }
 
       // Why the camera did not open, by the name of the browser's error.
@@ -974,14 +1046,15 @@
             screen.hidden = false;
             screen.play();
             status.textContent = '';
-            button.textContent = T.start;
+            button.textContent = retaken[item.id] && values[item.id] ? T.startAgain : T.start;
+            button.hidden = false;
             button.disabled = false;
             button.onclick = function () {
               button.disabled = true;
               pending[item.id] = true;
               opts.video
                 .start(item.id)
-                .then(record)
+                .then(begin)
                 .catch(function (err) {
                   delete pending[item.id];
                   status.textContent = err.message;
@@ -1000,7 +1073,7 @@
       button.onclick = turnOn;
       if (!opts.video) button.disabled = true; // the editor's preview
       if (values[item.id]) finished();
-      [prompt, screen, clock, status, button].forEach(function (el) {
+      [prompt, screen, clock, status, button, again].forEach(function (el) {
         box.appendChild(el);
       });
       return { control: box, focus: button };

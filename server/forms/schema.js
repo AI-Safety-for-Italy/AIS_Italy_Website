@@ -192,6 +192,10 @@ function cleanItem(raw, languages, seen) {
   if (type === 'video') {
     item.prompt = texts(it.prompt, languages, LIMITS.label, where, { required: true });
     item.seconds = int(it.seconds, 15, 180, where) || 120;
+    // Seconds between the question appearing and the recording starting.
+    item.prepare = int(it.prepare, 0, 60, where) ?? 10;
+    // Whether the person may start again, once.
+    item.retake = Boolean(it.retake);
   }
   return item;
 }
