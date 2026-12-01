@@ -517,6 +517,8 @@
       item.prompt = {};
       item.prompt[main] = DEFAULTS.prompt;
       item.seconds = 120;
+      item.prepare = 10;
+      item.retake = true;
     }
     return item;
   }
@@ -1281,7 +1283,22 @@
               },
               { type: 'number', min: '15', max: '180' }
             )
-          )
+          ),
+          field(
+            'Seconds to get ready',
+            textInput(
+              item.prepare == null ? 10 : item.prepare,
+              function (v) {
+                var n = Number(v);
+                item.prepare = v === '' || !(n >= 0) ? 10 : Math.min(60, Math.round(n));
+              },
+              { type: 'number', min: '0', max: '60' }
+            ),
+            'A countdown after the question appears, before recording starts. 0: none.'
+          ),
+          toggle('Allow one retake', item.retake, function (v) {
+            item.retake = v;
+          })
         )
       );
     }
