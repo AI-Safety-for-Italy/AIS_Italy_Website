@@ -51,6 +51,7 @@
     yes_no: '<rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="2.5"/>',
     section: '<path d="M4 6h16M4 18h16M8 12h8"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    video: '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3z"/>',
     consent: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   };
   var TOOL_ICONS = {
@@ -69,7 +70,7 @@
     {
       name: 'Text',
       tint: 'text',
-      keys: ['short_text', 'long_text', 'email', 'url', 'number', 'date'],
+      keys: ['short_text', 'long_text', 'email', 'url', 'number', 'date', 'video'],
     },
     {
       name: 'Choice',
@@ -471,6 +472,8 @@
         date: 'Data',
         yes_no: 'Sì o no?',
         consent: 'Acconsento al trattamento dei miei dati personali.',
+        video: 'Video motivazionale',
+        prompt: 'Perché vuoi partecipare al programma?',
         info: 'Un testo',
         section: 'Nuova pagina',
         option: 'Opzione',
@@ -489,6 +492,8 @@
         date: 'Date',
         yes_no: 'Yes or no?',
         consent: 'I agree to the processing of my personal data.',
+        video: 'Motivation video',
+        prompt: 'Why do you want to join the program?',
         info: 'Some text',
         section: 'New page',
         option: 'Option',
@@ -507,6 +512,12 @@
       item.max = 5;
     }
     if (type === 'consent') item.required = true;
+    if (type === 'video') {
+      item.required = true;
+      item.prompt = {};
+      item.prompt[main] = DEFAULTS.prompt;
+      item.seconds = 120;
+    }
     return item;
   }
 
@@ -770,6 +781,8 @@
       return h('div', { class: 'fe-mock-line' }, hint);
     }
     if (item.type === 'long_text') return h('div', { class: 'fe-mock-box' }, 'Long answer');
+    if (item.type === 'video')
+      return h('div', { class: 'fe-mock-box' }, 'Video, up to ' + (item.seconds || 120) + ' s');
     if (item.type === 'single' || item.type === 'multi') {
       var square = item.type === 'multi';
       return h(
@@ -1243,6 +1256,35 @@
         )
       )
     );
+
+    if (item.type === 'video') {
+      props.appendChild(
+        sec(
+          field(
+            'Hidden question' + L,
+            textArea(
+              tx(item.prompt),
+              function (v) {
+                setText(item, 'prompt', v);
+              },
+              { rows: '3', maxlength: '500', placeholder: txOrMain(item.prompt) }
+            ),
+            'Shown only when the person starts recording.'
+          ),
+          field(
+            'Seconds to answer',
+            textInput(
+              item.seconds,
+              function (v) {
+                item.seconds = Number(v) || 120;
+                refreshCard();
+              },
+              { type: 'number', min: '15', max: '180' }
+            )
+          )
+        )
+      );
+    }
 
     var answerable = item.type !== 'info' && item.type !== 'section';
     var switches = [];

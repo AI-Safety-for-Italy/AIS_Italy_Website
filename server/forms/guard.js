@@ -60,8 +60,8 @@ function hashIp(ip) {
     .slice(0, 32);
 }
 
-async function check({ formId, token, honeypot, ip }) {
-  if (honeypot) return 'bot';
+/** The token's age in ms; throws 400 when forged, altered or too old. */
+function verify(formId, token) {
   const [at, signature] = String(token || '').split('.');
   if (!at || !signature || !safeEqual(sign(`${formId}.${at}`), signature)) {
     throw new HttpError(400, 'This form has expired: reload the page and send it again');
@@ -70,7 +70,18 @@ async function check({ formId, token, honeypot, ip }) {
   if (!(age >= 0) || age > MAX_TOKEN_AGE_MS) {
     throw new HttpError(400, 'This form has expired: reload the page and send it again');
   }
-  if (age < MIN_FILL_MS) return 'bot';
+  return age;
+}
+
+async function check({ formId, token, honeypot, ip }) {
+  // The sender is told it went: the log is the only trace of a dropped answer.
+  // It names the test that failed, never what was sent.
+  const dropped = (why) => {
+    console.warn(`Form ${formId}: answer dropped as a bot's (${why})`);
+    return 'bot';
+  };
+  if (honeypot) return dropped('hidden field filled');
+  if (verify(formId, token) < MIN_FILL_MS) return dropped('sent too soon');
   await limit(formId, ip);
   return 'ok';
 }
@@ -100,6 +111,7 @@ module.exports = {
   WINDOW_MS,
   issueToken,
   check,
+  verify,
   limit,
   hashIp,
   setClock,

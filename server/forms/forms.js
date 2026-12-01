@@ -25,6 +25,7 @@ const audit = require('../crm/audit');
 const schemaLib = require('./schema');
 const guard = require('./guard');
 const templates = require('./templates');
+const video = require('./video');
 const membership = require('./membership');
 const records = require('../crm/records');
 const sources = require('../crm/sources');
@@ -674,6 +675,13 @@ async function bySlug(slug) {
   return rows[0];
 }
 
+/** An item as the public page gets it: a video's question is not sent. */
+function withoutPrompt(item) {
+  const out = { ...item };
+  delete out.prompt;
+  return out;
+}
+
 /** What the public page needs: the questions and a fresh token. */
 async function publicView(slug) {
   const form = await bySlug(slug);
@@ -691,10 +699,38 @@ async function publicView(slug) {
     slug: form.slug,
     open: true,
     version: form.current_version,
-    schema,
+    // A video's question is handed out only when the person starts (startVideo).
+    schema: { ...schema, items: schema.items.map(withoutPrompt) },
     closesAt: form.closes_at,
     token: guard.issueToken(form.id),
   };
+}
+
+/**
+ * A video question as the person starts recording: its prompt, how long they
+ * have and a ticket to upload the recording. Needs the token publicView gave.
+ */
+async function startVideo(slug, itemId, token) {
+  const form = await bySlug(slug);
+  if (!isOpen(form)) throw new HttpError(410, 'This form is closed');
+  guard.verify(form.id, token);
+  const schema = await schemaOf(form.id, form.current_version);
+  const item = schema.items.find((i) => i.id === itemId && i.type === 'video');
+  if (!item) throw new HttpError(404, 'No such question');
+  return {
+    prompt: item.prompt,
+    seconds: item.seconds,
+    ticket: video.issueTicket(form.id, item.id),
+  };
+}
+
+/** The recording an answer points at, for whoever may read the form. */
+async function videoOf(user, id, responseId, itemId) {
+  const data = await responses(user, id, { record: false });
+  const answer = data.responses.find((r) => r.id === responseId);
+  const found = answer && video.find(data.form.id, String(itemId), answer.answers[itemId]);
+  if (!found) throw new HttpError(404, 'No such video');
+  return found;
 }
 
 /**
@@ -718,6 +754,13 @@ async function submit(slug, body, ip) {
   if (verdict === 'bot') return { ok: true, confirmation };
 
   const { answers, email } = schemaLib.cleanAnswers(schema, b.answers);
+  for (const item of schema.items) {
+    if (item.type !== 'video' || !answers[item.id]) continue;
+    if (!video.enabled() || !video.find(form.id, item.id, answers[item.id]))
+      throw new HttpError(400, 'Some answers need a look', {
+        errors: { [item.id]: 'Record your video' },
+      });
+  }
   const respondentKey = email ? crm.personKey(email) : null;
   const settings = { ...DEFAULT_SETTINGS, ...form.settings };
   const onePerEmail = settings.oneResponsePerEmail && respondentKey;
@@ -1418,6 +1461,8 @@ module.exports = {
   updateSettings,
   remove,
   publicView,
+  startVideo,
+  videoOf,
   submit,
   notifyOwner,
   searchPeople,

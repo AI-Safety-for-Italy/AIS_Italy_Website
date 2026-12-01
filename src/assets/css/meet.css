@@ -17985,3 +17985,47 @@ textarea.form-input.iv-notes {
   min-width: 0;
   font-size: 13px;
 }
+
+/* Video answer (proof of concept) */
+.fm-video {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.fm-video-prompt {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.fm-video-screen {
+  width: 100%;
+  max-width: 28rem;
+  border-radius: 0.5rem;
+  background: #000;
+  transform: scaleX(-1);
+}
+
+.fm-video-clock {
+  margin: 0;
+  font-family: var(--font-mono);
+  color: var(--secondary-600);
+}
+
+.fm-video-status {
+  margin: 0;
+  color: var(--text-tertiary);
+}
+
+.fm-video-status:empty {
+  display: none;
+}
+
+.fr-video {
+  width: 100%;
+  max-width: 32rem;
+  border-radius: 0.5rem;
+  background: #000;
+}

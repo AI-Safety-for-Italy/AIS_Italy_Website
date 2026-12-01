@@ -40,6 +40,9 @@ const TYPES = {
   date: { answer: true, label: 'Date' },
   yes_no: { answer: true, label: 'Yes / no' },
   consent: { answer: true, label: 'Consent' },
+  // PROOF OF CONCEPT (./video.js): a recording answering a question the person
+  // sees only when they start. The answer is the recording's id.
+  video: { answer: true, label: 'Video answer' },
   info: { answer: false, label: 'Text block' },
   section: { answer: false, label: 'New page' },
 };
@@ -186,6 +189,10 @@ function cleanItem(raw, languages, seen) {
     if (Object.keys(maxLabel).length) item.maxLabel = maxLabel;
   }
   if (type === 'consent') item.consentVersion = consentVersion(item.label);
+  if (type === 'video') {
+    item.prompt = texts(it.prompt, languages, LIMITS.label, where, { required: true });
+    item.seconds = int(it.seconds, 15, 180, where) || 120;
+  }
   return item;
 }
 
@@ -390,6 +397,12 @@ function cleanOne(item, raw) {
     case 'yes_no':
       if (raw === '') return { empty: true };
       return raw === 'yes' || raw === 'no' ? { value: raw } : { error: 'Choose yes or no' };
+    case 'video':
+      if (raw === '') return { empty: true };
+      // Whether the recording exists is checked by forms.submit().
+      return typeof raw === 'string' && /^[0-9a-f-]{36}$/.test(raw)
+        ? { value: raw }
+        : { error: 'Record your video' };
     case 'consent':
       return raw === true
         ? { value: { accepted: true, version: item.consentVersion } }
@@ -459,6 +472,8 @@ function answerText(schema, item, value) {
       return value === 'yes' ? (lang === 'en' ? 'Yes' : 'Sì') : 'No';
     case 'consent':
       return lang === 'en' ? 'Accepted' : 'Accettato';
+    case 'video':
+      return lang === 'en' ? 'Video recorded' : 'Video registrato';
     default:
       return String(value);
   }
