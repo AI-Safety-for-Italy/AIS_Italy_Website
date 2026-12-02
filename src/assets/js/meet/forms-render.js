@@ -329,6 +329,8 @@
     var pending = {};
     // Video questions whose one retake is spent.
     var retaken = {};
+    // The recordings sent from this page, to watch them back.
+    var recorded = {};
     var page = 0;
     var pages = pagesOf(schema);
 
@@ -828,6 +830,9 @@
         stop: it ? 'Ho finito' : 'I am done',
         uploading: it ? 'Carico il video…' : 'Uploading your video…',
         done: it ? 'Video caricato.' : 'Video uploaded.',
+        doneWatch: it
+          ? 'Video caricato. Puoi riguardarlo qui sotto per controllare che si veda e si senta bene.'
+          : 'Video uploaded. You can watch it below to check it looks and sounds right.',
         retry: it ? 'Riprova a caricare' : 'Try the upload again',
         noCamera: it
           ? 'Non riesco ad accedere a camera e microfono: controlla i permessi del browser.'
@@ -845,7 +850,46 @@
       var button = h('button', { type: 'button', class: 'btn btn-outline' }, T.camera);
       // The one retake, while getting ready or recording.
       var again = h('button', { type: 'button', class: 'btn btn-outline', hidden: true }, T.again);
+      // The video sent, played back from this browser: to see it came out well.
+      var review = h('video', {
+        class: 'fm-video-screen',
+        controls: true,
+        playsinline: true,
+        preload: 'metadata',
+        hidden: true,
+      });
       var stream = null;
+
+      function showReview() {
+        var blob = recorded[item.id];
+        if (!blob) return;
+        if (!review.src) {
+          review.src = URL.createObjectURL(blob);
+          // A browser's recording does not say how long it is: seeking far past
+          // the end makes the player find out, then it goes back to the start.
+          review.addEventListener(
+            'loadedmetadata',
+            function () {
+              if (review.duration !== Infinity) return;
+              review.addEventListener(
+                'seeked',
+                function () {
+                  review.currentTime = 0;
+                },
+                { once: true }
+              );
+              review.currentTime = 1e7;
+            },
+            { once: true }
+          );
+        }
+        review.hidden = false;
+      }
+
+      function hideReview() {
+        review.pause();
+        review.hidden = true;
+      }
 
       function canRetake() {
         return Boolean(item.retake && !retaken[item.id] && opts.video);
@@ -866,7 +910,8 @@
         prompt.hidden = true;
         clock.hidden = true;
         again.hidden = true;
-        status.textContent = T.done;
+        status.textContent = recorded[item.id] ? T.doneWatch : T.done;
+        showReview();
         // Done, and the retake left: record again, from the camera on. The
         // video sent stays the answer until a new one is uploaded.
         button.hidden = !canRetake();
@@ -886,6 +931,12 @@
           .upload(question, blob)
           .then(function (result) {
             values[item.id] = result.videoId;
+            recorded[item.id] = blob;
+            if (review.src) {
+              URL.revokeObjectURL(review.src);
+              review.removeAttribute('src');
+              review.load();
+            }
             delete pending[item.id];
             show(item.id, null);
             changed();
@@ -1019,6 +1070,7 @@
       }
 
       function turnOn() {
+        hideReview();
         if (!navigator.mediaDevices || !window.MediaRecorder) {
           status.textContent = T.noSupport;
           return;
@@ -1073,7 +1125,7 @@
       button.onclick = turnOn;
       if (!opts.video) button.disabled = true; // the editor's preview
       if (values[item.id]) finished();
-      [prompt, screen, clock, status, button, again].forEach(function (el) {
+      [prompt, screen, clock, status, review, button, again].forEach(function (el) {
         box.appendChild(el);
       });
       return { control: box, focus: button };
