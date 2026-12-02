@@ -852,7 +852,7 @@
       var again = h('button', { type: 'button', class: 'btn btn-outline', hidden: true }, T.again);
       // The video sent, played back from this browser: to see it came out well.
       var review = h('video', {
-        class: 'fm-video-screen',
+        class: 'fm-video-screen fm-video-review',
         controls: true,
         playsinline: true,
         preload: 'metadata',

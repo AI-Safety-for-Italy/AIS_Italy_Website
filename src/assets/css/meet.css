@@ -18008,6 +18008,11 @@ textarea.form-input.iv-notes {
   transform: scaleX(-1);
 }
 
+/* The recording played back: as it was filmed, not as a mirror. */
+.fm-video-screen.fm-video-review {
+  transform: none;
+}
+
 .fm-video-clock {
   margin: 0;
   font-family: var(--font-mono);
