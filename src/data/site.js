@@ -21,6 +21,7 @@ const siteData = {
   ],
   social: {
     linkedin: 'https://www.linkedin.com/company/ai-safety-italia/',
+    instagram: 'https://www.instagram.com/aisafety4italy/',
   },
   forms: {
     // The registration form, made in /app/forms/ with the link name "iscrizione"

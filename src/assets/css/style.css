@@ -5090,6 +5090,21 @@ textarea.form-input {
   color: var(--accent);
 }
 
+.footer-social {
+  display: flex;
+  gap: 0.85rem;
+  padding-top: 0.15rem;
+}
+
+.footer-social a {
+  display: inline-flex;
+}
+
+.footer-social svg {
+  width: 22px;
+  height: 22px;
+}
+
 .footer-bottom {
   border-top: 1px solid var(--border-default);
   padding-top: 1.5rem;
