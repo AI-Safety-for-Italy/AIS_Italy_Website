@@ -9,11 +9,19 @@ name: CI
 # `workflow_dispatch` lets the content tool (/app/content/) rebuild the site
 # after a seminar or event is published: it runs this workflow on main (or dev
 # for the previews) through server/content-publish.js.
+#
+# `schedule`: the build decides which seminars and events are past (from the
+# day after theirs, server/content-build.js), so without a new build a talk
+# stayed "Upcoming" until the next push or publish. A nightly run rebuilds the
+# live site (scheduled runs use the default branch, main) just after midnight
+# in Italy: 23:20 UTC is 00:20 in winter and 01:20 in summer.
 on:
   push:
     branches: [main, dev, design-improvements]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '20 23 * * *'
 
 jobs:
   # Named `checks` because this is what branch protection should require: the
