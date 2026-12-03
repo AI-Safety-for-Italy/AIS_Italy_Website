@@ -104,6 +104,16 @@
       previewNote: 'Preview: nothing is sent, and no answer is needed to go on',
       again: 'Fill in again',
       requiredMark: 'Required',
+      allQuestions: 'See all the questions',
+      listTitle: 'All the questions',
+      listNote:
+        'Read them all now and prepare your answers at your own pace. Some questions appear only after certain answers.',
+      onlyIf: 'Only after certain answers',
+      optionsLabel: 'Options',
+      print: 'Print',
+      close: 'Close',
+      follow: 'Follow us',
+      followText: 'News on seminars, the mentorship and what comes next.',
       draftKept: 'Draft kept in this browser',
       firstPart: 'To begin',
       parts: 'Parts of the form',
@@ -192,6 +202,16 @@
       previewNote: 'Anteprima: non si invia nulla, e si va avanti senza rispondere',
       again: 'Compila di nuovo',
       requiredMark: 'Obbligatoria',
+      allQuestions: 'Vedi tutte le domande',
+      listTitle: 'Tutte le domande',
+      listNote:
+        'Leggile tutte ora e prepara le risposte con calma. Alcune domande compaiono solo dopo certe risposte.',
+      onlyIf: 'Solo dopo certe risposte',
+      optionsLabel: 'Opzioni',
+      print: 'Stampa',
+      close: 'Chiudi',
+      follow: 'Seguici',
+      followText: 'Novità su seminari, mentorship e prossime iniziative.',
       draftKept: 'Bozza salvata in questo browser',
       firstPart: 'Per iniziare',
       parts: 'Parti del modulo',
@@ -219,6 +239,11 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg>',
     clock:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>',
+    instagram:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="20" x="2" y="2" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><path d="M17.5 6.5h.01"/></svg>',
+    linkedin:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect width="4" height="12" x="2" y="9"/><circle cx="4" cy="4" r="2"/></svg>',
   };
 
   function icon(name, cls) {
@@ -1534,6 +1559,7 @@
           h('h2', null, own ? S.sentTitle : S.thanks),
           own ? md(own, 'fm-done-text') : h('p', { class: 'fm-done-text' }, S.sent),
           isPreview ? h('p', { class: 'fm-note' }, S.previewSent) : null,
+          isPreview ? null : followUs(S),
           isPreview
             ? h(
                 'button',
@@ -1602,6 +1628,148 @@
       h('img', { src: '/assets/img/ais4i-logo.svg', alt: '', width: 40, height: 40 }),
       h('span', null, 'AI Safety ', h('span', { class: 'fm-brand-accent' }, 'for Italy'))
     );
+  }
+
+  // The community's channels, after sending: on the public page only, whose
+  // #fmFooter (form.njk) carries the links from src/data/site.js.
+  function followUs(S) {
+    var source = document.getElementById('fmFooter');
+    if (!source) return null;
+    var links = [
+      ['instagram', 'Instagram'],
+      ['linkedin', 'LinkedIn'],
+    ]
+      .map(function (pair) {
+        var url = source.getAttribute('data-' + pair[0]);
+        if (!url || !HTTPS.test(url)) return null;
+        return h(
+          'a',
+          { class: 'fm-follow-link', href: url, target: '_blank', rel: 'noopener noreferrer' },
+          icon(pair[0]),
+          h('span', null, pair[1])
+        );
+      })
+      .filter(Boolean);
+    if (!links.length) return null;
+    return h(
+      'div',
+      { class: 'fm-follow' },
+      h('p', { class: 'fm-follow-title' }, h('strong', null, S.follow), ' ', S.followText),
+      h('div', { class: 'fm-follow-links' }, links)
+    );
+  }
+
+  // Every question of the form, to read before starting: a dialog that can
+  // be printed. Only labels, help and options: a video question's prompt
+  // stays hidden until the person starts it (videoField).
+  function questionList(schema, S, t) {
+    var list = h('div', { class: 'fm-qlist-body' });
+    var n = 0;
+    var section = null;
+    var ol = null;
+    function part(title) {
+      if (title) list.appendChild(h('h3', { class: 'fm-qlist-part' }, title));
+      ol = h('ol', { class: 'fm-qlist-items', start: String(n + 1) });
+      list.appendChild(ol);
+    }
+    schema.items.forEach(function (item) {
+      if (item.type === 'section') {
+        section = item;
+        part(t(item.label));
+        return;
+      }
+      if (!isQuestion(item)) return;
+      if (!ol) part(null);
+      n += 1;
+      var conditional = item.showIf || (section && section.showIf);
+      var help = t(item.help);
+      var options =
+        item.options && item.options.length
+          ? h(
+              'ul',
+              { class: 'fm-qlist-options', 'aria-label': S.optionsLabel },
+              item.options.map(function (o) {
+                return h('li', null, t(o.label));
+              })
+            )
+          : null;
+      ol.appendChild(
+        h(
+          'li',
+          { class: 'fm-qlist-item' },
+          h(
+            'p',
+            { class: 'fm-qlist-label' },
+            t(item.label),
+            item.required
+              ? h(
+                  'span',
+                  { class: 'fm-required', title: S.requiredMark, 'aria-label': S.requiredMark },
+                  ' *'
+                )
+              : null
+          ),
+          conditional ? h('p', { class: 'fm-qlist-if' }, S.onlyIf) : null,
+          help ? md(help, 'fm-qlist-help') : null,
+          options
+        )
+      );
+    });
+
+    var dialog = h(
+      'dialog',
+      { class: 'fm-qlist', 'aria-labelledby': 'fmQlistTitle' },
+      h(
+        'div',
+        { class: 'fm-qlist-head' },
+        h(
+          'div',
+          null,
+          h('p', { class: 'fm-qlist-form' }, t(schema.title)),
+          h('h2', { id: 'fmQlistTitle' }, S.listTitle)
+        ),
+        h(
+          'div',
+          { class: 'fm-qlist-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-outline',
+              onclick: function () {
+                window.print();
+              },
+            },
+            S.print
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-primary',
+              onclick: function () {
+                dialog.close();
+              },
+            },
+            S.close
+          )
+        )
+      ),
+      h('p', { class: 'fm-qlist-note' }, S.listNote),
+      list
+    );
+    // A click on the backdrop closes it, as Escape does.
+    dialog.addEventListener('click', function (e) {
+      if (e.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('close', function () {
+      document.body.classList.remove('fm-printing-list');
+      dialog.remove();
+    });
+    document.body.appendChild(dialog);
+    // While it is open, printing prints the list alone (meet.css, @media print).
+    document.body.classList.add('fm-printing-list');
+    dialog.showModal();
   }
 
   function home(lang) {
@@ -1717,6 +1885,18 @@
         h('h1', { class: 'fm-title' }, t(schema.title)),
         intro ? md(intro, 'fm-intro') : null,
         h('p', { class: 'fm-meta' }, total, closes),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'fm-qlist-open',
+            onclick: function () {
+              questionList(schema, S, t);
+            },
+          },
+          icon('list'),
+          h('span', null, S.allQuestions)
+        ),
         steps,
       ],
       [langToggle ? h('div', { class: 'fm-topline' }, langToggle) : null, view],

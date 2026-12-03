@@ -5160,6 +5160,213 @@ textarea.fm-input.fm-other-input {
   color: var(--text-secondary);
 }
 
+/* "Follow us", under the thanks (followUs in forms-render.js) */
+.fm-follow {
+  max-width: 36rem;
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border-default);
+}
+
+.fm-follow-title {
+  margin: 0 0 0.9rem;
+  color: var(--text-secondary);
+}
+
+.fm-follow-title strong {
+  color: var(--text-primary);
+}
+
+.fm-follow-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.fm-follow-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.fm-follow-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.fm-follow-link .fm-icon {
+  font-size: 1.15rem;
+}
+
+/* "See all the questions": the button on the green panel, and the list */
+.fm-qlist-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.fm-qlist-open:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.fm-qlist {
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 3rem);
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+}
+
+.fm-qlist::backdrop {
+  background: rgba(10, 20, 14, 0.45);
+}
+
+.fm-qlist-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 1.25rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--card-bg);
+}
+
+.fm-qlist-form {
+  margin: 0 0 0.2rem;
+  font-size: 0.85rem;
+  color: var(--text-tertiary);
+}
+
+.fm-qlist-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.5rem;
+}
+
+.fm-qlist-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.fm-qlist-note {
+  margin: 1rem 1.5rem 0;
+  color: var(--text-secondary);
+}
+
+.fm-qlist-body {
+  padding: 0.5rem 1.5rem 1.5rem;
+}
+
+.fm-qlist-part {
+  margin: 1.5rem 0 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.15rem;
+}
+
+.fm-qlist-items {
+  margin: 0;
+  padding-left: 1.5rem;
+  list-style: decimal;
+}
+
+.fm-qlist-items > li::marker {
+  color: var(--text-tertiary);
+  font-weight: 600;
+}
+
+.fm-qlist-item {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.fm-qlist-item:last-child {
+  border-bottom: 0;
+}
+
+.fm-qlist-label {
+  margin: 0;
+  font-weight: 600;
+}
+
+.fm-qlist-if {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-tertiary);
+}
+
+.fm-qlist-help {
+  margin-top: 0.35rem;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+}
+
+.fm-qlist-options {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  list-style: disc;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+}
+
+/* Printing with the list open prints the list alone, full length. */
+@media print {
+  body.fm-printing-list > *:not(.fm-qlist) {
+    display: none !important;
+  }
+
+  body.fm-printing-list .fm-qlist {
+    position: static;
+    width: auto;
+    max-height: none;
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  body.fm-printing-list .fm-qlist::backdrop {
+    display: none;
+  }
+
+  body.fm-printing-list .fm-qlist-head {
+    position: static;
+  }
+
+  body.fm-printing-list .fm-qlist-actions {
+    display: none;
+  }
+
+  .fm-qlist-item {
+    break-inside: avoid;
+  }
+}
+
 .fm-notice-icon {
   width: 2.5rem;
   height: 2.5rem;
