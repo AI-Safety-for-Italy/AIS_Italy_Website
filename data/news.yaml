@@ -21,10 +21,10 @@ items:
 
   - id: 5
     type: "mentorship"
-    title_en: "Mentorship program: open call"
-    title_it: "Programma di mentorship: call aperta"
-    description_en: "First edition from 15 December 2026 to 15 March 2027. Mentee applications are open."
-    description_it: "Prima edizione dal 15 dicembre 2026 al 15 marzo 2027. Le candidature mentee sono aperte."
+    title_en: "Mentorship: applications closed, matches on 8 December"
+    title_it: "Mentorship: candidature chiuse, abbinamenti l'8 dicembre"
+    description_en: "Mentee applications closed on 20 November. Interviews and the shortlist run until 3 December, the matches are published on 8 December and the program opens with an event on 15 December."
+    description_it: "Le candidature mentee si sono chiuse il 20 novembre. Colloqui e shortlist fino al 3 dicembre, pubblicazione degli abbinamenti l'8 dicembre ed evento di apertura il 15 dicembre."
     details_url: "/mentorship/"
     link_url: "/mentorship/#timeline"
     link_text_en: "Key dates"

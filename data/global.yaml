@@ -120,8 +120,8 @@ icons:
 # Internal links stay in the tab, external ones open a new one. Remove an entry when it is over; with no
 # entries the bar falls back to the event flagged `featured: true` in events.yaml.
 announcements:
-  - text: 'AI Safety for Italy Mentorship Program: the first edition starts on 15 December. Want to take part in the next one?'
-    text_it: 'Programma di mentorship AI Safety for Italy: la prima edizione parte il 15 dicembre. Vuoi partecipare alla prossima?'
+  - text: 'Mentorship program: applications are closed and selections are under way, matches on 8 December. Want to take part in the next edition?'
+    text_it: "Programma di mentorship: candidature chiuse e selezioni in corso, abbinamenti l'8 dicembre. Vuoi partecipare alla prossima edizione?"
     link: '/form/?f=expression-of-interest'
     link_text: 'Express your interest'
     link_text_it: 'Manifesta il tuo interesse'
