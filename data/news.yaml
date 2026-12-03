@@ -38,7 +38,6 @@ items:
     description_en: "Our first in-person meetup, at Cascina Cuccagna in Milan: an introduction to AI safety, the community's new projects, then aperitivo and networking."
     description_it: "Il nostro primo meetup in presenza, alla Cascina Cuccagna di Milano: un'introduzione all'AI safety, i nuovi progetti della community e poi aperitivo e networking."
     details_url: "/events/#meetup-milano-2026"
-    # /streaming is a placeholder page until the recording is published.
-    link_url: "/streaming/"
-    link_text_en: "Recording coming soon"
-    link_text_it: "Registrazione in arrivo"
+    link_url: "/media/"
+    link_text_en: "Watch the recording"
+    link_text_it: "Guarda la registrazione"
