@@ -152,6 +152,8 @@ seoDescription_it: "AI Safety for Italy è la community italiana che lavora per 
                         <a href="/mentorship/#mentors" class="btn btn-primary" data-en="Explore the mentors" data-it="Scopri i mentor">Explore the mentors</a>
                         {#- Mentees apply on the site's own form, shown while it is open (initMenteeCall in main.js). -#}
                         <a href="{{ mentorship.links.mentee_form }}" class="btn btn-secondary" data-call-open hidden data-en="{{ mentorship.interest.mentee_button }}" data-it="{{ mentorship.interest.mentee_button_it }}">{{ mentorship.interest.mentee_button }}</a>
+                        {#- While it is closed, people leave their interest for the next edition. -#}
+                        <a href="{{ mentorship.links.interest_form }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" data-call-soon data-en="{{ mentorship.interest.button }}" data-it="{{ mentorship.interest.button_it }}">{{ mentorship.interest.button }}</a>
                     </div>
                 </div>
             </div>

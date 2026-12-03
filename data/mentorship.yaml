@@ -6,6 +6,11 @@
 # wording only together with the team.
 
 links:
+  # The expression-of-interest form, shared by mentors and mentees
+  # (server/forms/templates.js, mentorship_interest). Shown while the mentee
+  # application form is closed, so people can leave their interest for the
+  # next edition (data-call-soon, initMenteeCall in main.js).
+  interest_form: '/form/?f=expression-of-interest'
   # The mentee application form (server/forms/templates.js, mentee_application).
   mentee_form: '/form/?f=candidatura-mentee'
 
@@ -34,6 +39,8 @@ lede_it: "Il programma di mentorship di AI Safety for Italy mette in contatto ch
 
 # The buttons of the hero.
 interest:
+  button: 'Express your interest'
+  button_it: 'Manifesta il tuo interesse'
   mentee_button: 'Apply as a mentee'
   mentee_button_it: 'Candidati come mentee'
   dates_button: 'Key dates'
