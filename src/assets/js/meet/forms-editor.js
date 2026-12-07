@@ -356,6 +356,7 @@
   function setTab(name) {
     tab = TABS.indexOf(name) === -1 ? 'questions' : name;
     if (!form.canManage) tab = 'responses';
+    if (tab !== 'questions') closeSheet();
     document.querySelectorAll('#feTabs a').forEach(function (a) {
       if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -540,6 +541,7 @@
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       card.focus({ preventScroll: true });
     }
+    openSheet();
   }
 
   // ── Canvas ───────────────────────────────────────────────────────────────
@@ -746,7 +748,9 @@
     btn.setAttribute('aria-expanded', 'true');
     wrap.appendChild(menu);
     var first = menu.querySelector('button');
-    if (first) first.focus();
+    if (first) first.focus({ preventScroll: true });
+    // Below the last question, on a phone, it would open past the screen.
+    menu.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function closeMenu(refocus) {
@@ -768,6 +772,7 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && menu) closeMenu(true);
+    else if (e.key === 'Escape' && props.classList.contains('is-open')) closeSheet();
   });
 
   function mock(item) {
@@ -1043,14 +1048,46 @@
   }
 
   function select(itemId) {
-    if (itemId === selected) return;
-    var before = selected;
-    selected = itemId;
-    redraw(before);
-    redraw(itemId);
-    renderPageJump(pages);
-    renderProps();
+    if (itemId !== selected) {
+      var before = selected;
+      selected = itemId;
+      redraw(before);
+      redraw(itemId);
+      renderPageJump(pages);
+      renderProps();
+    }
+    openSheet();
   }
+
+  // ── On a phone: the settings as a sheet ──────────────────────────────────
+  // There is no room for the panel beside the form, and under it, it sits
+  // thousands of pixels below the question. So it rises from the bottom when
+  // a question is chosen, over the lower part of the form, and "Done" puts it
+  // away. The chosen question scrolls to the top, in sight above it.
+
+  var narrow = window.matchMedia('(max-width: 820px)');
+
+  function openSheet() {
+    if (!narrow.matches) return;
+    var was = props.classList.contains('is-open');
+    props.classList.add('is-open');
+    document.documentElement.classList.add('fe-sheet-open');
+    if (was) return;
+    // After the bar has lost its tabs and the form its room at the bottom.
+    window.requestAnimationFrame(function () {
+      var card = canvas.querySelector('.fe-block.is-selected');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function closeSheet() {
+    props.classList.remove('is-open');
+    document.documentElement.classList.remove('fe-sheet-open');
+  }
+
+  narrow.addEventListener('change', function (e) {
+    if (!e.matches) closeSheet();
+  });
 
   // ── Properties ───────────────────────────────────────────────────────────
 
@@ -1124,6 +1161,11 @@
           null,
           h('p', { class: 'fe-kicker' }, kicker),
           h('p', { class: 'fe-props-title' }, title)
+        ),
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-primary btn-sm fe-sheet-done', onclick: closeSheet },
+          'Done'
         )
       )
     );

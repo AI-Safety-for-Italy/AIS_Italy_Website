@@ -6343,6 +6343,18 @@ textarea.fm-input.fm-other-input {
   margin-top: 1rem;
 }
 
+/* Touch screens have no hover to reveal them: always shown, and roomier. */
+@media (hover: none) {
+  .fe-insert {
+    height: 2.75rem;
+    opacity: 1;
+  }
+
+  .fe-insert-btn {
+    height: 2.1rem;
+  }
+}
+
 .fe-insert-line {
   flex: 1;
   border-top: 1.5px dashed var(--accent);
@@ -6417,6 +6429,11 @@ textarea.fm-input.fm-other-input {
   gap: 0.75rem;
   padding: 1rem 1.15rem;
   border-bottom: 1px solid var(--border-muted);
+}
+
+/* The sheet's "Done": only on a phone, where the panel is a sheet. */
+.fe-sheet-done {
+  display: none;
 }
 
 .fe-props-head .fe-kicker {
@@ -6992,6 +7009,11 @@ textarea.fm-input.fm-other-input {
   .fe-bar-actions {
     margin-left: auto;
   }
+
+  /* The title gives way, so Save stays on its row. */
+  .fe-bar-title {
+    flex: 1 1 0;
+  }
 }
 
 @media (max-width: 820px) {
@@ -6999,9 +7021,64 @@ textarea.fm-input.fm-other-input {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* No room for the list of types: questions are added with "Add here"
+     between them (always shown on touch screens, below). */
+  .fe-palette {
+    display: none;
+  }
+
+  /* The chosen question's settings: a sheet rising from the bottom when a
+     question is tapped (forms-editor.js, openSheet), away with "Done". */
   .fe-props {
-    position: static;
-    max-height: none;
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    max-height: 58vh;
+    max-height: 58dvh;
+    border-width: 1px 0 0;
+    border-radius: 16px 16px 0 0;
+    box-shadow: var(--shadow-xl);
+    overscroll-behavior: contain;
+    transform: translateY(105%);
+    visibility: hidden;
+    transition: transform 0.22s var(--ease), visibility 0s linear 0.22s;
+  }
+
+  .fe-props.is-open {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.22s var(--ease);
+  }
+
+  .fe-props-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--card-bg);
+  }
+
+  .fe-props-head > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .fe-sheet-done {
+    display: inline-flex;
+    flex: none;
+  }
+
+  /* While it is open, the form can scroll its last question above it, and
+     the chosen one stops below the sticky bar. */
+  .fe-sheet-open .fe-stage {
+    padding-bottom: 58vh;
+    padding-bottom: 58dvh;
+  }
+
+  .fe-block {
+    scroll-margin-top: 5.5rem;
   }
 
   .fe-block {
@@ -7013,6 +7090,27 @@ textarea.fm-input.fm-other-input {
   }
 
   .fe-saved {
+    display: none;
+  }
+
+  /* Unsaved changes: the dot alone (its words stay for screen readers),
+     so the title keeps its room. */
+  .fe-dirty {
+    position: relative;
+    width: 7px;
+    overflow: hidden;
+    gap: 0;
+    white-space: nowrap;
+    color: transparent;
+  }
+
+  .fe-dirty::before {
+    flex: none;
+  }
+
+  /* While the sheet is open the tabs step aside: the bar is one row and
+     the chosen question has room above the sheet. */
+  .fe-sheet-open .fe-tabs {
     display: none;
   }
 }
@@ -9516,9 +9614,19 @@ a.hub-todo-card:hover {
 }
 
 @media (max-width: 900px) {
-  /* Room for the floating menu button beside the page's own bar. */
+  /* Room for the floating menu button beside the page's own bar; the tabs,
+     on a row of their own under it, take the whole width again. */
   .ap-page.is-bare .fe-bar {
     padding-left: 64px;
+  }
+
+  .ap-page.is-bare .fe-tabs {
+    flex-basis: calc(100% + 48px);
+    margin-left: -48px;
+  }
+
+  .ap-main:has(.ap-page.is-bare) .ap-menu-floating {
+    z-index: 25;
   }
 }
 
