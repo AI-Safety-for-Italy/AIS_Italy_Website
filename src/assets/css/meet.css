@@ -1296,13 +1296,20 @@ textarea.form-input.is-short {
   }
   .action-bar {
     bottom: 0.5rem;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
     padding: 0.6rem 0.6rem 0.6rem 0.9rem;
   }
+  /* The note keeps a readable width; when there is no room beside the
+     button it takes its own line instead of a column one word wide. */
   .action-bar p {
+    flex: 1 1 12rem;
+    min-width: 0;
     font-size: 0.85rem;
   }
   .action-bar .btn {
     flex: none;
+    margin-left: auto;
     padding: 0.6rem 1.1rem;
   }
 }
@@ -1568,6 +1575,7 @@ textarea.form-input.is-short {
 dialog.meet-dialog {
   width: min(560px, calc(100vw - 2rem));
   max-height: calc(100vh - 3rem);
+  max-height: calc(100dvh - 3rem);
   padding: 0;
   border: 1px solid var(--border-default);
   border-radius: var(--radius);
@@ -3015,6 +3023,7 @@ div.poll-item {
   top: 16px;
   box-sizing: border-box;
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
   padding: 16px 18px;
   background: var(--card-bg);
@@ -3370,7 +3379,9 @@ dialog.crm-panel {
   width: min(560px, 100vw);
   max-width: 100vw;
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
+  max-height: 100dvh;
   border-radius: 0;
   overflow-y: auto;
 }
@@ -4111,6 +4122,7 @@ dialog.crm-panel {
   display: grid;
   grid-template-columns: minmax(320px, 0.8fr) minmax(0, 1.5fr);
   min-height: calc(100vh - 4.5rem);
+  min-height: calc(100dvh - 4.5rem);
   background: var(--bg-primary);
 }
 
@@ -4147,6 +4159,7 @@ dialog.crm-panel {
   gap: 1.75rem;
   max-width: 30rem;
   min-height: min(100%, calc(100vh - 4.5rem));
+  min-height: min(100%, calc(100dvh - 4.5rem));
   margin-left: auto;
   padding: clamp(2.5rem, 5vw, 4.5rem) clamp(1.75rem, 4vw, 3.5rem);
   box-sizing: border-box;
@@ -4189,10 +4202,12 @@ a.fm-brand:hover {
 @container (min-width: 881px) {
   .fm-root.is-bare .fm-shell {
     min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .fm-root.is-bare .fm-aside-inner {
     min-height: min(100%, 100vh);
+    min-height: min(100%, 100dvh);
   }
 }
 
@@ -5231,6 +5246,7 @@ textarea.fm-input.fm-other-input {
 .fm-qlist {
   width: min(44rem, calc(100vw - 2rem));
   max-height: calc(100vh - 3rem);
+  max-height: calc(100dvh - 3rem);
   padding: 0;
   border: 1px solid var(--border-default);
   border-radius: var(--radius);
@@ -5733,6 +5749,7 @@ textarea.fm-input.fm-other-input {
   position: sticky;
   top: 4.75rem;
   max-height: calc(100vh - 6rem);
+  max-height: calc(100dvh - 6rem);
   overflow-y: auto;
   background: var(--card-bg);
   border: 1px solid var(--border-default);
@@ -7955,6 +7972,7 @@ textarea.fm-input.fm-other-input {
   display: grid;
   gap: 0.3rem;
   max-height: calc(100vh - 6rem);
+  max-height: calc(100dvh - 6rem);
   overflow-y: auto;
   padding: 0.5rem;
   border: 1px solid var(--border-default);
@@ -8205,6 +8223,7 @@ textarea.fm-input.fm-other-input {
 .fr-table-wrap {
   overflow: auto;
   max-height: calc(100vh - 14rem);
+  max-height: calc(100dvh - 14rem);
   border: 1px solid var(--border-default);
   border-radius: 14px;
   background: var(--card-bg);
@@ -8576,6 +8595,7 @@ textarea.fm-input.fm-other-input {
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg-primary);
 }
 
@@ -8587,6 +8607,7 @@ textarea.fm-input.fm-other-input {
   flex-direction: column;
   gap: 2px;
   height: 100vh;
+  height: 100dvh;
   padding: 18px 12px 14px;
   overflow-y: auto;
   box-sizing: border-box;
@@ -9090,6 +9111,18 @@ textarea.fm-input.fm-other-input {
   font-family: var(--font-display);
   font-size: 19px;
   color: var(--text-primary);
+}
+
+/* Touch screens: iOS zooms into any field written smaller than 16px when it
+   is tapped, and stays zoomed. Fields are 16px there (dialogs included,
+   which sit outside the shell). */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  select,
+  textarea,
+  [contenteditable='true'] {
+    font-size: 16px;
+  }
 }
 
 /* Narrow screens: the sidebar becomes a menu that slides in */
@@ -10111,6 +10144,7 @@ a.hub-todo-card:hover {
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
   border: 1px solid var(--border-default);
   border-radius: 10px;
   background: var(--card-bg);
@@ -17544,6 +17578,7 @@ button.iv-timer-plan:hover {
 .iv-layout .rv-panel {
   top: calc(var(--iv-head, 0px) + var(--iv-bar, 0px) + 28px);
   max-height: calc(100vh - var(--iv-head, 0px) - var(--iv-bar, 0px) - 40px);
+  max-height: calc(100dvh - var(--iv-head, 0px) - var(--iv-bar, 0px) - 40px);
 }
 
 .iv-main {
