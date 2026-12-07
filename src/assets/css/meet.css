@@ -4408,6 +4408,9 @@ a.fm-brand:hover {
 .fm-form,
 .fm-page {
   display: grid;
+  /* One column no wider than the screen: a long word or a button that does
+     not wrap must not widen the whole form past its margin. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2.75rem;
 }
 
@@ -5108,8 +5111,11 @@ textarea.fm-input.fm-other-input {
   gap: 0.6rem;
   min-height: 3.25rem;
   margin-left: auto;
-  padding: 0 1.6rem;
+  padding: 0.6rem 1.6rem;
   font-size: 1rem;
+  /* It names the next part, which can be long: it wraps, on phones above all. */
+  white-space: normal;
+  text-align: center;
 }
 
 .fm-next .fm-icon {
@@ -6962,14 +6968,24 @@ textarea.fm-input.fm-other-input {
 }
 
 @media (max-width: 980px) {
+  /* Full width under the title; on a phone the tabs scroll sideways
+     rather than run off the screen. */
   .fe-tabs {
     order: 3;
     flex-basis: 100%;
+    min-width: 0;
     margin: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .fe-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .fe-tabs a {
-    flex: 1;
+    flex: 1 0 auto;
+    white-space: nowrap;
     text-align: center;
   }
 
