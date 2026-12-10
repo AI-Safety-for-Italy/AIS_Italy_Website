@@ -165,6 +165,24 @@ async function saveThumbnails(ids, dir = THUMB_DIR) {
   return ok;
 }
 
+/** The published seminars and events with a well-formed `youtube` recording. */
+function withRecording(content) {
+  if (!content || !content.live) return [];
+  return (content.entries || []).filter((e) => e && YOUTUBE_ID.test(e.youtube || ''));
+}
+
+/**
+ * Saves the thumbnails of the recordings before the build starts: Eleventy's
+ * passthrough copy runs alongside the data, so a thumbnail first written while
+ * media.yaml is read would miss _site/ and answer 404.
+ */
+async function saveRecordingThumbnails(content, dir = THUMB_DIR) {
+  return saveThumbnails(
+    withRecording(content).map((e) => e.youtube),
+    dir
+  );
+}
+
 /**
  * data/media.yaml with a video item for each published seminar or event that has
  * a `youtube` recording, ahead of the YAML's items (newest first). An id the
@@ -174,8 +192,8 @@ async function media(yaml, content, dir = THUMB_DIR) {
   if (!content || !content.live) return yaml;
   const items = yaml.items || [];
   const known = new Set(items.map((i) => i.youtube).filter(Boolean));
-  const entries = (content.entries || [])
-    .filter((e) => e && YOUTUBE_ID.test(e.youtube || '') && !known.has(e.youtube))
+  const entries = withRecording(content)
+    .filter((e) => !known.has(e.youtube))
     .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
   const saved = await saveThumbnails(
     entries.map((e) => e.youtube),
@@ -198,6 +216,7 @@ async function media(yaml, content, dir = THUMB_DIR) {
 
 module.exports = {
   media,
+  saveRecordingThumbnails,
   SNAPSHOT,
   setFetch,
   load,
