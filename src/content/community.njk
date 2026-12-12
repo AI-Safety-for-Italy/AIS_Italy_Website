@@ -54,36 +54,14 @@ seoDescription_it: "Partecipa ad AI Safety for Italy: come entrare nei gruppi di
     </div>
 </section>
 
-<!-- Local groups — animated stylised map of Italy beside the list of cities.
-     Outline geometry is derived from Natural Earth (public domain) via
-     world-atlas, Mercator-projected and simplified into this viewBox.
-     The draw-in, fill and dot animations all key off .is-visible, which the
-     shared scroll-reveal observer in base.njk adds. That observer applies
-     .is-visible immediately under prefers-reduced-motion, and the CSS
-     disables the motion in that case, so the map just appears.
-     The cities come from Site content → Local groups once published there
-     (server/local-groups-build.js); a city with a `link` (its WhatsApp
-     group, its own site…) opens it, the others are plain names. -->
+{# Keep the map and list in the same published order, as in the local-groups-site.js preview. #}
 {% set groups = community.local_groups %}
 <section class="section section-alt" id="local-groups">
     <div class="container">
         <div class="map-layout">
             <figure class="map-figure reveal">
                 <svg class="italy-map" viewBox="0 0 420 560" role="img"
-                     aria-label="Stylised map of Italy marking the cities with a local AI Safety for Italy group">
-                    <defs>
-                        <linearGradient id="italyStroke" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="var(--accent)"/>
-                            <stop offset="100%" stop-color="var(--accent-400)"/>
-                        </linearGradient>
-                        <filter id="pinGlow" x="-120%" y="-120%" width="340%" height="340%">
-                            <feGaussianBlur stdDeviation="2.4" result="b"/>
-                            <feMerge>
-                                <feMergeNode in="b"/>
-                                <feMergeNode in="SourceGraphic"/>
-                            </feMerge>
-                        </filter>
-                    </defs>
+                     aria-label="{{ 'Mappa dei gruppi locali di AI Safety for Italy' if locale.code == 'it' else 'Map of local AI Safety for Italy groups' }}">
                     {% include "italy-map-land.njk" %}
 
                     <g class="map-pins">
@@ -109,7 +87,7 @@ seoDescription_it: "Partecipa ad AI Safety for Italy: come entrare nei gruppi di
                     {%- if city.link %}
                     <li><a class="group-chip is-link" href="{{ city.link }}" target="_blank" rel="noopener noreferrer">{{ city.name }}&nbsp;↗</a></li>
                     {%- else %}
-                    <li class="group-chip">{{ city.name }}</li>
+                    <li><button type="button" class="group-chip" disabled>{{ city.name }}</button></li>
                     {%- endif %}
                     {% endfor %}
                 </ul>
@@ -213,6 +191,27 @@ seoDescription_it: "Partecipa ad AI Safety for Italy: come entrare nei gruppi di
 
 <script>
 (function () {
+    const pins = document.querySelectorAll('#local-groups .map-pin');
+    const chips = document.querySelectorAll('#local-groups .group-chip');
+    let current = [];
+
+    pins.forEach((pin, i) => {
+        const pair = [pin, chips[i]];
+        function highlight() {
+            if (current === pair) return;
+            current.forEach(item => item.setAttribute('aria-current', 'false'));
+            pair.forEach(item => item.setAttribute('aria-current', 'true'));
+            current = pair;
+        }
+        chips[i].removeAttribute('disabled');
+        for (const item of pair) {
+            item.setAttribute('aria-current', 'false');
+            item.addEventListener('mouseenter', highlight);
+            item.addEventListener('focusin', highlight);
+            item.addEventListener('click', highlight);
+        }
+    });
+
     function surname(row) {
         const parts = row.dataset.name.trim().split(' ');
         return parts[parts.length - 1];
