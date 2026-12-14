@@ -236,6 +236,79 @@ test('a failed join is recorded, and a fresh link replaces an expired one', asyn
   await assert.rejects(members.checkJoinToken(token), (err) => err.code === 'invalid');
 });
 
+test('a timeout while Discord adds the person still counts as joined when they are in', async () => {
+  const { board } = await setUp();
+  const { id } = await members.createApplication(application());
+  await members.decide(board, id, { decision: 'approve', role: 'participant' }, ORIGIN);
+  const token = sent[0].text.match(/t=([\w-]+)/)[1];
+  permissions.setFetch(async (url, init = {}) => {
+    botCalls.push({ url, method: init.method });
+    if (init.method === 'PUT' && url.endsWith('/members/u-new')) {
+      const err = new Error('The operation was aborted due to timeout');
+      err.name = 'TimeoutError';
+      throw err;
+    }
+    if (url.endsWith('/members/u-new')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ user: { id: 'u-new', username: 'giulia' } }),
+      };
+    }
+    return { ok: true, status: 204, json: async () => ({}) };
+  });
+  await members.completeJoin(token, { code: 'c', redirectUri: 'r' }, oauth);
+  assert.ok(botCalls.some((c) => c.method === 'PUT' && c.url.endsWith('/roles/r-part')));
+  const [a] = (await members.listApplications(board)).applications;
+  assert.ok(a.joinedAt);
+  assert.equal(a.joinError, null);
+  assert.ok(a.memberId);
+});
+
+test('a join that failed for good keeps the account, and the board can finish it', async () => {
+  const { board, other } = await setUp();
+  const { id } = await members.createApplication(application());
+  await members.decide(board, id, { decision: 'approve', role: 'participant' }, ORIGIN);
+  const token = sent[0].text.match(/t=([\w-]+)/)[1];
+  let inServer = false;
+  permissions.setFetch(async (url, init = {}) => {
+    botCalls.push({ url, method: init.method });
+    if (url.includes('/members/d-elisabetta') && init.method === 'GET') {
+      return { ok: true, status: 200, json: async () => ({ roles: ['r-board'] }) };
+    }
+    if (init.method === 'PUT' && url.endsWith('/members/u-new')) {
+      return { ok: false, status: 500, json: async () => ({}) };
+    }
+    if (url.endsWith('/members/u-new')) {
+      return inServer
+        ? { ok: true, status: 200, json: async () => ({ nick: 'Giulia B', user: { id: 'u-new' } }) }
+        : { ok: false, status: 404, json: async () => ({}) };
+    }
+    return { ok: true, status: 204, json: async () => ({}) };
+  });
+  await assert.rejects(
+    members.completeJoin(token, { code: 'c', redirectUri: 'r' }, oauth),
+    (err) => err.code === 'failed'
+  );
+  let [a] = (await members.listApplications(board)).applications;
+  assert.equal(a.joinedAt, null);
+  assert.equal(a.discordId, 'u-new');
+  assert.match(a.joinError, /500/);
+
+  await rejects(members.linkJoin(other, id, { discordId: 'u-new' }), 403);
+  await rejects(members.linkJoin(board, id, { discordId: 'u-new' }), 409);
+  inServer = true;
+  const r = await members.linkJoin(board, id, { discordId: 'u-new' });
+  assert.ok(r.application.joinedAt);
+  assert.equal(r.application.discordName, 'Giulia B');
+  assert.ok(r.application.memberId);
+  assert.ok(
+    botCalls.some((c) => c.method === 'PUT' && c.url.endsWith('/members/u-new/roles/r-part'))
+  );
+  await rejects(members.linkJoin(board, id, { discordId: 'u-new' }), 409);
+  await assert.rejects(members.checkJoinToken(token), (err) => err.code === 'used');
+});
+
 // ── The join link stays safe ─────────────────────────────────────────────────
 
 const oauthAs =
