@@ -230,6 +230,8 @@ function summary(r) {
     inviteError: r.invite_error,
     joinExpiresAt: r.join_expires_at,
     discordName: r.discord_name,
+    // Known also when joining failed after Discord said who they are.
+    discordId: r.discord_id || null,
     joinedAt: r.joined_at,
     joinError: r.join_error,
     // false: joined with a Discord account whose email is not the application's.
@@ -896,26 +898,115 @@ async function completeJoin(token, { code, redirectUri }, fetchImpl) {
     await release(row, err.message);
     throw err;
   }
-  const guild = process.env.DISCORD_GUILD_ID;
-  const role = roleId(row.role);
+  // Who they are, kept at once: if a step below fails, the board still knows
+  // the account, and can finish the join from there (linkJoin).
+  await db.query(
+    'update member_applications set discord_id = $2, discord_name = $3 where id = $1',
+    [row.id, user.id, user.global_name || user.username]
+  );
   try {
-    // 201: added with the role. 204: was already in, and the role is not
-    // applied that way, hence the second call (harmless after a 201).
-    const add = await permissions.bot(`/guilds/${guild}/members/${user.id}`, {
-      method: 'PUT',
-      json: { access_token: accessToken, roles: [role] },
-    });
-    if (!add.ok) throw new Error(`Adding to the server failed (${add.status})`);
-    const give = await permissions.bot(`/guilds/${guild}/members/${user.id}/roles/${role}`, {
-      method: 'PUT',
-    });
-    if (!give.ok) throw new Error(`Giving the role failed (${give.status})`);
+    await addToServer(user.id, accessToken, roleId(row.role));
   } catch (err) {
     await release(row, err.message);
     throw new JoinError('failed', err.message);
   }
   await markJoined(row, user.id, user.global_name || user.username, sameEmail(row, user));
   await joinCommunity(row, user.id);
+}
+
+// Adding someone to the server can take Discord several seconds, and it may
+// add them even when the answer does not come back in time.
+const JOIN_TIMEOUT_MS = 15000;
+
+/** Is this account on the server? null: Discord did not say. */
+async function onServer(discordId) {
+  try {
+    const res = await permissions.bot(
+      `/guilds/${process.env.DISCORD_GUILD_ID}/members/${discordId}`,
+      {
+        timeoutMs: JOIN_TIMEOUT_MS,
+      }
+    );
+    if (res.ok) return res.body || {};
+    return res.status === 404 ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Gives the role, a second time if the first try fails. */
+async function giveRole(discordId, role) {
+  const path = `/guilds/${process.env.DISCORD_GUILD_ID}/members/${discordId}/roles/${role}`;
+  let last;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await permissions.bot(path, { method: 'PUT', timeoutMs: JOIN_TIMEOUT_MS });
+      if (res.ok) return;
+      last = new Error(`Giving the role failed (${res.status})`);
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last;
+}
+
+/**
+ * Adds the person to the server with the role. 201: added with it. 204: was
+ * already in, and the role is not applied that way, hence giveRole (harmless
+ * after a 201). When the first call fails or times out, Discord is asked
+ * whether they are in after all before calling it a failure.
+ */
+async function addToServer(discordId, accessToken, role) {
+  let failure;
+  try {
+    const add = await permissions.bot(
+      `/guilds/${process.env.DISCORD_GUILD_ID}/members/${discordId}`,
+      {
+        method: 'PUT',
+        json: { access_token: accessToken, roles: [role] },
+        timeoutMs: JOIN_TIMEOUT_MS,
+      }
+    );
+    if (!add.ok) failure = new Error(`Adding to the server failed (${add.status})`);
+  } catch (err) {
+    failure = err;
+  }
+  if (failure && !(await onServer(discordId))) throw failure;
+  await giveRole(discordId, role);
+}
+
+/**
+ * For someone whose join failed on our side but who is on the server (or
+ * joined some other way): the board names their Discord account, the role is
+ * given and the application counts as joined, as the link would have done.
+ * body { discordId }. Returns { application }.
+ */
+async function linkJoin(user, id, body) {
+  await access.authorize(user, 'members', { fresh: true });
+  const row = await loadRow(id);
+  if (row.status !== 'approved' || row.joined_at || (row.kind || 'join') !== 'join')
+    throw new HttpError(409, 'Only approved people who have not joined yet');
+  const discordId = String((body || {}).discordId || '');
+  if (!/^[\w-]{1,40}$/.test(discordId)) throw new HttpError(400, 'Which Discord account?');
+  if (!permissions.botConfigured()) throw new HttpError(409, 'The Discord bot is not set up');
+  const member = await onServer(discordId);
+  if (member === false) throw new HttpError(409, 'That account is not on the Discord server');
+  if (member === null) throw new HttpError(502, 'Discord did not answer: try again');
+  try {
+    await giveRole(discordId, roleId(row.role));
+  } catch (err) {
+    throw new HttpError(502, err.message);
+  }
+  const u = member.user || {};
+  await markJoined(
+    row,
+    discordId,
+    member.nick || u.global_name || u.username || row.discord_name,
+    null
+  );
+  await joinCommunity(row, discordId);
+  await audit.record(user, 'member-link-join', id);
+  return { application: summary(await loadRow(id)) };
 }
 
 /** The person who just joined, in the community directory with their tags. */
@@ -971,6 +1062,7 @@ module.exports = {
   contact,
   checkJoinToken,
   completeJoin,
+  linkJoin,
   completeJoinDev,
   dropOldAnswers,
   joinCommunity,

@@ -1171,6 +1171,8 @@
         );
       case 'member-resend':
         return 'Join link sent again';
+      case 'member-link-join':
+        return 'Counted as joined, from their Discord account';
       case 'member-note':
         return 'Application note changed';
       case 'member-contacted':

@@ -235,14 +235,16 @@ function botConfigured() {
   return Boolean(process.env.DISCORD_BOT_TOKEN_AIS_TEAM_AREA && process.env.DISCORD_GUILD_ID);
 }
 
-async function bot(path, { method = 'GET', json } = {}) {
+// timeoutMs: longer for the calls a person waits on and that must not be cut
+// short while Discord is still acting on them (adding someone to the server).
+async function bot(path, { method = 'GET', json, timeoutMs = DISCORD_TIMEOUT_MS } = {}) {
   const headers = { Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_AIS_TEAM_AREA}` };
   if (json) headers['Content-Type'] = 'application/json';
   const res = await fetchImpl(`${DISCORD_API}${path}`, {
     method,
     headers,
     body: json ? JSON.stringify(json) : undefined,
-    signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const body = await res.json().catch(() => ({}));
   return { status: res.status, ok: res.ok, body };

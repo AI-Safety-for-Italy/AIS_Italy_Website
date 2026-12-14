@@ -53,6 +53,8 @@ const ACTIONS = new Set([
   'member-list',
   'member-decide',
   'member-resend',
+  // Counted as joined from the board, for someone already on the server.
+  'member-link-join',
   // Before deciding: the note changed, marked contacted ({ on }), an email
   // asking for more details sent. Never what the note or the email says.
   'member-note',
