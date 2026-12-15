@@ -1585,25 +1585,61 @@
     );
   }
 
+  // Where a choice question's options come from: written here, or kept
+  // elsewhere and filled in whenever the form is read (server/forms/forms.js,
+  // withLiveOptions). The options written here are kept while the page is
+  // open, should the question go back to them.
+  var SOURCES = {
+    work_groups:
+      'The working groups, as they are in Member applications → Working groups. Change them there: this question follows.',
+    local_groups:
+      'The cities of Local groups that are not paused and have a WhatsApp link, then “Non sono interessato ai gruppi locali”, which goes alone. On the registration form, the welcome email carries the WhatsApp links of the cities chosen, with the national one.',
+  };
+  var writtenOptions = {};
+  function sourcePicker(item) {
+    var pick = h(
+      'select',
+      { class: 'form-input is-compact' },
+      h('option', { value: '' }, 'Written here'),
+      h('option', { value: 'work_groups' }, 'The working groups'),
+      h('option', { value: 'local_groups' }, 'The local groups')
+    );
+    pick.value = item.optionsFrom || '';
+    pick.addEventListener('change', function () {
+      if (pick.value) {
+        if (!item.optionsFrom) writtenOptions[item.id] = item.options;
+        item.optionsFrom = pick.value;
+        item.options = [];
+      } else {
+        delete item.optionsFrom;
+        item.options = writtenOptions[item.id] || newItem(item.type).options;
+      }
+      markDirty();
+      renderProps();
+      refreshCard();
+    });
+    return field('Options come from', pick);
+  }
+
   function optionsEditor(item) {
-    // Options kept elsewhere: the working groups, as Member applications →
-    // Working groups has them (server/forms/forms.js, withLiveOptions).
-    if (item.optionsFrom === 'work_groups') {
-      return h(
-        'div',
-        { class: 'fe-options' },
-        h(
-          'p',
-          { class: 'form-note', style: 'margin:0' },
-          'The options are the working groups, as they are in Member applications → Working groups: ' +
-            item.options
-              .map(function (o) {
-                return tx(o.label);
-              })
-              .join(', ') +
-            '. Change them there: this question follows.'
+    if (item.type !== 'ranking') props.appendChild(sec(sourcePicker(item)));
+    if (item.optionsFrom) {
+      var now = item.options
+        .map(function (o) {
+          return tx(o.label);
+        })
+        .join(', ');
+      props.appendChild(
+        sec(
+          h(
+            'p',
+            { class: 'form-note', style: 'margin:0' },
+            (SOURCES[item.optionsFrom] || '') +
+              (now ? ' Now: ' + now + '.' : ' They show once the form is saved.')
+          )
         )
       );
+      return;
     }
     var box = h('div', { class: 'fe-options' });
     function draw() {

@@ -26,6 +26,7 @@ const { HttpError } = require('./http');
 const follows = require('./follows');
 const community = require('./community');
 const notify = require('./notify');
+const localGroups = require('./local-groups');
 
 const ROLES = [
   {
@@ -87,6 +88,8 @@ function text(value, label, max, required) {
  *                        the board should show them (value: text or list)
  *   tags                 [{ group, level }]: the working groups asked for,
  *                        which whoever approves can change (optional)
+ *   localGroups          the ids of the local groups chosen, whose WhatsApp
+ *                        links the welcome email carries (optional)
  *   profile, location, areas, publish   what the community directory takes
  *                        once the person is in (optional; server/community.js)
  * `source` names the form it came from. Returns { id }.
@@ -122,6 +125,10 @@ async function createApplication(fields, { source, responseId = null, q = db } =
     location: text(f.location, 'Place', 200, false),
     areas: text(f.areas, 'Areas', 1000, false),
     publish: Boolean(f.publish),
+    localGroups: (Array.isArray(f.localGroups) ? f.localGroups : [])
+      .map(String)
+      .filter((g) => /^[0-9a-f-]{36}$/i.test(g))
+      .slice(0, 50),
   };
   // `q`: the caller's transaction, so the form's answer and the application
   // are kept together or not at all.
@@ -397,6 +404,55 @@ function firstName(name) {
   return String(name).split(/\s+/)[0];
 }
 
+/** The WhatsApp links for the welcome email, never in the way of sending it. */
+async function welcomeLinksOf(who) {
+  try {
+    return await localGroups.welcomeLinks(who.localGroups);
+  } catch (err) {
+    console.error('Local groups links unavailable', err.message);
+    return { national: '', groups: [] };
+  }
+}
+
+/**
+ * The welcome email: the personal Discord link, the national WhatsApp group
+ * and those of the local groups the person chose. { subject, text }.
+ */
+function welcomeEmail(who, role, link, until, links) {
+  const it = [
+    `Ciao ${firstName(who.name)},\n\n`,
+    'la tua richiesta di entrare nella community di AI Safety for Italy è stata accettata: benvenuto/a!\n\n',
+    'Per entrare nel nostro server Discord apri questo link. Ti chiederà di accedere con Discord ' +
+      `(se non hai un account puoi crearlo lì) e ti aggiungerà al server come ${role.labelIt}.\n\n`,
+    `${link}\n\n`,
+    `Il link è personale, vale una volta sola e scade il ${until('it-IT')}.\n\n`,
+  ];
+  if (links.national)
+    it.push(`Entra anche nel gruppo WhatsApp nazionale della community:\n${links.national}\n\n`);
+  if (links.groups.length)
+    it.push(
+      (links.groups.length === 1
+        ? 'E nel gruppo WhatsApp della comunità locale che hai scelto:\n'
+        : 'E nei gruppi WhatsApp delle comunità locali che hai scelto:\n') +
+        links.groups.map((g) => `- ${g.city}: ${g.whatsapp}`).join('\n') +
+        '\n\n'
+    );
+  it.push('A presto,\nil team di AI Safety for Italy\n\n');
+  let en =
+    `Hi ${firstName(who.name)}, your request to join AI Safety for Italy has been accepted. ` +
+    `Open the link above to join our Discord server as ${role.label}: ` +
+    `it is personal, works once and expires on ${until('en-GB')}.`;
+  const chats = [
+    links.national && 'the national WhatsApp group',
+    links.groups.length && 'those of the local groups you chose',
+  ].filter(Boolean);
+  if (chats.length) en += ` Above you will also find ${chats.join(' and ')}.`;
+  return {
+    subject: 'Benvenuto/a in AI Safety for Italy: entra su Discord',
+    text: it.join('') + '---\n\n' + en + '\n',
+  };
+}
+
 /** Emails the join link; records the outcome. Returns { sent, detail }. */
 async function sendInvite(row, siteOrigin, token) {
   const who = details(row);
@@ -412,19 +468,7 @@ async function sendInvite(row, siteOrigin, token) {
   try {
     await mail.send({
       to: who.email,
-      subject: 'Benvenuto/a in AI Safety for Italy: entra su Discord',
-      text:
-        `Ciao ${firstName(who.name)},\n\n` +
-        'la tua richiesta di entrare nella community di AI Safety for Italy è stata accettata: benvenuto/a!\n\n' +
-        'Per entrare nel nostro server Discord apri questo link. Ti chiederà di accedere con Discord ' +
-        `(se non hai un account puoi crearlo lì) e ti aggiungerà al server come ${role.labelIt}.\n\n` +
-        `${link}\n\n` +
-        `Il link è personale, vale una volta sola e scade il ${until('it-IT')}.\n\n` +
-        'A presto,\nil team di AI Safety for Italy\n\n' +
-        '---\n\n' +
-        `Hi ${firstName(who.name)}, your request to join AI Safety for Italy has been accepted. ` +
-        `Open the link above to join our Discord server as ${role.label}: ` +
-        `it is personal, works once and expires on ${until('en-GB')}.\n`,
+      ...welcomeEmail(who, role, link, until, await welcomeLinksOf(who)),
     });
     await db.query(
       'update member_applications set invite_sent_at = now(), invite_error = null where id = $1',

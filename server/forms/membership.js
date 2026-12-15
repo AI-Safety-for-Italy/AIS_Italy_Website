@@ -19,6 +19,10 @@
 // change. coordItem is read only on forms made before coordinators were
 // chosen on Working groups: it counts as taking part, like groupsItem.
 //
+// The local groups need no setting: the question whose options are the local
+// groups (optionsFrom 'local_groups') is the one; the groups picked there get
+// their WhatsApp links in the welcome email (server/members.js).
+//
 // The answers are also kept, encrypted, with the form like any other form's.
 const { HttpError } = require('../http');
 const schemaLib = require('./schema');
@@ -143,6 +147,12 @@ function toApplication(schema, mapping, answers) {
   [...pickedIds('groupsItem'), ...pickedIds('coordItem')].forEach((group) => {
     if (!tags.some((t) => t.group === group)) tags.push({ group, level: 'stable' });
   });
+  // The local groups chosen, "not interested" left out.
+  const localItem = schema.items.find((i) => i.optionsFrom === 'local_groups');
+  const localGroups =
+    localItem && answers[localItem.id]
+      ? (answers[localItem.id].selected || []).filter((id) => id !== 'none')
+      : [];
   const city = textOf('cityItem');
   const country = textOf('countryItem');
   const areasItem = mapping.areasItem && item(schema, mapping.areasItem);
@@ -152,6 +162,7 @@ function toApplication(schema, mapping, answers) {
     requestedRole,
     answers: list,
     tags,
+    localGroups,
     profile: textOf('profileItem'),
     location:
       city && country && city.toLowerCase() === country.toLowerCase()

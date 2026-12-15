@@ -736,6 +736,13 @@ A board of the city groups, and what the community page's map shows of them.
   "Publish to the site" saves and rebuilds; never published, the cities of
   `data/community.yaml` stay the site. The board starts with those same
   cities (`migration_local_groups_seed`), so the first publish changes nothing.
+- **The registration form.** A choice question whose options come from "The
+  local groups" (form editor → Options come from) lists the cities that are
+  not paused and have a WhatsApp link, read whenever the form is, then "Non
+  sono interessato ai gruppi locali", which goes alone. The welcome email
+  sent on approval carries the personal Discord link, the national WhatsApp
+  group (board → "National WhatsApp", encrypted, `local_groups_national`) and
+  the links of the cities chosen, as the board has them then.
 
 # Keeping time of personal data
 
