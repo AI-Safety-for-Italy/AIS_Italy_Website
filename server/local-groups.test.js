@@ -275,3 +275,45 @@ test('the board as CSV: one row per group, formulas kept as text, for the board 
   const { rows } = await db.query("select detail from crm_audit where action = 'export'");
   assert.equal(rows[0].detail.part, 'local-groups');
 });
+
+test('the national WhatsApp link is kept encrypted; the sign-up form offers groups with a chat', async () => {
+  const board = await person('Board', ['local_groups']);
+  const outsider = await person('Outsider', []);
+  await rejects(
+    localGroups.saveNational(outsider, { whatsapp: 'https://chat.whatsapp.com/X' }),
+    403
+  );
+  await rejects(localGroups.saveNational(board, { whatsapp: 'not a link' }), 400);
+  const { national } = await localGroups.saveNational(board, {
+    whatsapp: 'https://chat.whatsapp.com/InventedNational',
+  });
+  assert.equal(national.whatsapp, 'https://chat.whatsapp.com/InventedNational');
+  const { rows } = await db.query(
+    `select value::text as v from app_settings where key = 'local_groups_national'`
+  );
+  assert.ok(!rows[0].v.includes('InventedNational'));
+  assert.equal((await localGroups.listBoard(board)).national.whatsapp, national.whatsapp);
+
+  const { groups } = await localGroups.listBoard(board);
+  const milano = groups.find((g) => g.city === 'Milano');
+  const trento = groups.find((g) => g.city === 'Trento');
+  assert.deepEqual(await localGroups.signupOptions(), []);
+  await localGroups.saveGroup(
+    board,
+    { city: 'Milano', status: 'active', whatsapp: 'https://chat.whatsapp.com/InventedMilano' },
+    milano.id
+  );
+  await localGroups.saveGroup(
+    board,
+    { city: 'Trento', status: 'paused', whatsapp: 'https://chat.whatsapp.com/InventedTrento' },
+    trento.id
+  );
+  assert.deepEqual(await localGroups.signupOptions(), [{ id: milano.id, city: 'Milano' }]);
+  assert.deepEqual(await localGroups.welcomeLinks([milano.id, 'gone', groups[0].id]), {
+    national: 'https://chat.whatsapp.com/InventedNational',
+    groups: [{ city: 'Milano', whatsapp: 'https://chat.whatsapp.com/InventedMilano' }],
+  });
+
+  await localGroups.saveNational(board, { whatsapp: '' });
+  assert.equal((await localGroups.welcomeLinks([])).national, '');
+});

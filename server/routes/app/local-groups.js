@@ -6,6 +6,7 @@
 //   PUT    ?id=… { same }            -> { group }   changed
 //   POST   ?action=status { id, status }  -> { group }   moved to another column
 //   DELETE ?id=…                     -> { ok }
+//   POST   ?action=national { whatsapp }  -> { national }   the national chat's link
 // The site (Site content → Local groups), for whoever holds `local_groups_site`:
 //   GET    ?part=site                -> { groups, site, map }   no leads, no links of the board
 //   POST   ?action=publish { groups: [{ id, show, link, x, y }] }  -> { groups, site, build }
@@ -35,6 +36,8 @@ module.exports = route({
     const body = (await readJson(req)) || {};
     if (action === 'status')
       sendJson(res, 200, await localGroups.setStatus(user, body.id, body.status));
+    else if (action === 'national')
+      sendJson(res, 200, await localGroups.saveNational(user, body));
     else if (action === 'publish') sendJson(res, 200, await localGroups.publishSite(user, body));
     else if (action === 'unpublish') sendJson(res, 200, await localGroups.unpublishSite(user));
     else if (action === undefined) sendJson(res, 201, await localGroups.saveGroup(user, body));

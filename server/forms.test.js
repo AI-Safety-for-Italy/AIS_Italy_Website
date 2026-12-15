@@ -747,6 +747,7 @@ const signupAnswers = (over = {}) => ({
   involvement: { selected: ['active'] },
   areas: { selected: ['governance', 'ethics'] },
   publish: 'yes',
+  local_groups: { selected: ['none'] },
   privacy: true,
   ...over,
 });
@@ -1770,6 +1771,78 @@ test('the sign-up form offers the working groups as they are, and its answers be
   assert.equal(details.location, 'Torino, Italia');
   assert.equal(details.profile, 'https://giulia.example');
   assert.equal(details.publish, true);
+});
+
+test('the sign-up form offers the local groups; the welcome email links the chosen ones', async () => {
+  const mail = require('./mail');
+  const members = require('./members');
+  const localGroups = require('./local-groups');
+  const sent = [];
+  process.env.MEET_FAKE_MAIL = '0';
+  process.env.DISCORD_ROLE_PARTICIPANT = '111';
+  mail.setTransportFactory(() => ({ sendMail: async (m) => sent.push(m), close() {} }));
+  await mail.saveSettings({ host: 'smtp.x', port: 465, fromEmail: 'tech@ais4i.it', password: 'p' });
+  try {
+    const root = await admin();
+    const { groups } = await localGroups.listBoard(root);
+    const byCity = Object.fromEntries(groups.map((g) => [g.city, g]));
+    const chat = (city) => `https://chat.whatsapp.com/Invented${city}`;
+    // Milano and Torino have their chat; Padova too, but paused; the rest none.
+    for (const city of ['Milano', 'Torino', 'Padova'])
+      await localGroups.saveGroup(
+        root,
+        { city, status: city === 'Padova' ? 'paused' : 'active', whatsapp: chat(city) },
+        byCity[city].id
+      );
+    await localGroups.saveNational(root, { whatsapp: chat('Italia') });
+
+    const { id, slug } = await forms.create(root, {
+      title: 'Iscrizione',
+      template: 'community_signup',
+    });
+    await forms.updateSettings(root, id, { status: 'open' });
+    const view = await forms.publicView(slug);
+    const question = view.schema.items.find((i) => i.id === 'local_groups');
+    assert.deepEqual(
+      question.options.map((o) => o.label.it),
+      ['Milano', 'Torino', 'Non sono interessato ai gruppi locali']
+    );
+    assert.equal(question.options[2].exclusive, true);
+    // Stored without them: they follow the board.
+    const { rows } = await db.query('select schema from form_versions where form_id = $1', [id]);
+    assert.deepEqual(rows[0].schema.items.find((i) => i.id === 'local_groups').options, []);
+
+    const milano = byCity.Milano.id;
+    const torino = byCity.Torino.id;
+    // "Not interested" goes alone; the question must be answered.
+    for (const local of [{ selected: ['none', milano] }, undefined])
+      await assert.rejects(
+        answer(slug, signupAnswers({ email: 'x@example.org', local_groups: local }))
+      );
+    await answer(slug, signupAnswers({ local_groups: { selected: [milano, torino] } }));
+    await answer(slug, signupAnswers({ email: 'sara@example.org' }));
+
+    const [giulia, sara] = await applications();
+    const shown = Object.fromEntries(giulia.answers.map((a) => [a.label, a.value]));
+    assert.equal(shown['Seleziona le comunità locali di tuo interesse:'], 'Milano, Torino');
+    for (const app of [giulia, sara])
+      await members.decide(
+        root,
+        app.id,
+        { decision: 'approve', role: 'participant' },
+        { siteOrigin: 'https://x' }
+      );
+    const [toGiulia, toSara] = sent.filter((m) => /Benvenuto/.test(m.subject));
+    assert.match(toGiulia.text, /https:\/\/x\/api\/join\?t=/);
+    assert.ok(toGiulia.text.includes(chat('Italia')));
+    assert.ok(toGiulia.text.includes(`- Milano: ${chat('Milano')}`));
+    assert.ok(toGiulia.text.includes(`- Torino: ${chat('Torino')}`));
+    assert.ok(toSara.text.includes(chat('Italia')));
+    assert.ok(!toSara.text.includes('Milano') && !/comunit. local/.test(toSara.text));
+  } finally {
+    process.env.MEET_FAKE_MAIL = '1';
+    delete process.env.DISCORD_ROLE_PARTICIPANT;
+  }
 });
 
 test('a ranking question: the options ranked, each once, in the order given', () => {

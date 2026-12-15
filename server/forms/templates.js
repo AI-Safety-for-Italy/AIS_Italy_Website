@@ -304,6 +304,20 @@ const TEMPLATES = {
           'short_text',
           'Presso quale istituzione, azienda o laboratorio studi o lavori?'
         ),
+        // The local groups as they are on their board; the welcome email
+        // carries the WhatsApp links of those chosen (server/members.js).
+        q('local_intro', 'info', 'Entra a far parte delle comunità locali di AIS4I!', {
+          help: {
+            it:
+              'AIS4I si sta espandendo in tutta Italia attraverso la creazione di comunità locali, con l’obiettivo di organizzare eventi in presenza e occasioni di networking con cadenza regolare.\n\n' +
+              'In quali città ti piacerebbe partecipare agli eventi? Puoi selezionare più risposte e riceverai via e-mail i link per accedere ai gruppi WhatsApp delle comunità locali che hai scelto.\n\n' +
+              'Se preferisci far parte soltanto della comunità nazionale, seleziona “Non sono interessato ai gruppi locali”. Potrai sempre unirti alle comunità locali in un secondo momento.',
+          },
+        }),
+        q('local_groups', 'multi', 'Seleziona le comunità locali di tuo interesse:', {
+          optionsFrom: 'local_groups',
+          required: true,
+        }),
         q('areas', 'multi', 'Quali aree ti interessano di più?', {
           options: options(AREAS),
           other: true,
