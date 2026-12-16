@@ -448,6 +448,27 @@ async function roster() {
   };
 }
 
+/**
+ * What the mentee resources (server/resources.js) show of the people of some
+ * pairs: "kind:key" -> { name, project } (project: a mentor's project title,
+ * or ''). Opens only these people's records when they are a few.
+ */
+async function peopleOf(keys) {
+  const wanted = [...new Set(keys.filter(Boolean))];
+  const out = new Map();
+  const add = (people) =>
+    people.forEach((p, id) => {
+      const c = card(p, undefined, {});
+      out.set(id, { name: c.name, project: c.project });
+    });
+  if (wanted.length <= 6) {
+    for (const key of wanted) add((await gather(key)).people);
+  } else if (wanted.length) {
+    add((await gather()).people);
+  }
+  return out;
+}
+
 // ── One person ───────────────────────────────────────────────────────────────
 
 function checkKey(key, kind) {
@@ -1381,6 +1402,7 @@ module.exports = {
   board,
   applicants,
   roster,
+  peopleOf,
   person,
   update,
   addNote,

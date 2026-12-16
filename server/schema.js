@@ -1056,4 +1056,127 @@ create table if not exists interview_sessions (
 -- for a project (their plan) and for one interview; null: the admins' one.
 alter table interview_plans add column if not exists duration int;
 alter table interview_sessions add column if not exists duration int;
+
+-- ── Mentee resources (/mentee/ and /app/resources/, server/resources.js) ────
+
+-- Who signed in on /mentee/ with Discord (server/mentee-auth.js). Apart from
+-- app_users on purpose: a mentee or mentor signing in there gets no account
+-- of /app/, and a session of one table never names a row of the other.
+create table if not exists resource_users (
+  id uuid primary key default gen_random_uuid(),
+  discord_id text not null unique,
+  name text not null,
+  avatar_url text,
+  email text,
+  roles text[] not null default '{}',
+  roles_checked_at timestamptz,
+  session_version integer not null default 0,
+  last_login_at timestamptz,
+  created_at timestamptz not null default now()
+);
+-- A test session of the direttivo, on dev only (mentee-auth.startTest): it
+-- stands for that person of the board, as their mentee or as their mentor.
+alter table resource_users add column if not exists test_key text;
+alter table resource_users add column if not exists test_side text;
+
+-- A project's budget: one per pair of the mentorship board. Without a row the
+-- project has the default cap (server/resources.js, DEFAULT_CAP_CENTS).
+create table if not exists resource_projects (
+  match_id uuid primary key references crm_matches(id) on delete cascade,
+  cap_cents integer not null check (cap_cents >= 0),
+  updated_by uuid,
+  updated_by_name text,
+  updated_at timestamptz not null default now()
+);
+
+-- What a mentee asks for, and who decided what. status:
+--   mentor     waiting for one of the project's mentors
+--   board      approved by the mentor, waiting for the direttivo
+--   approved   to buy or reimburse
+--   paid       bought or reimbursed
+--   rejected   by a mentor (mentor_*) or by the direttivo (board_*)
+--   withdrawn  by the mentee, before it was approved
+create table if not exists resource_requests (
+  id uuid primary key default gen_random_uuid(),
+  match_id uuid not null references crm_matches(id) on delete cascade,
+  requested_by uuid not null references resource_users(id) on delete cascade,
+  requester_key text not null,
+  title text not null,
+  category text not null,
+  amount_cents integer not null check (amount_cents > 0),
+  reason text not null default '',
+  link text,
+  status text not null default 'mentor'
+    check (status in ('mentor', 'board', 'approved', 'paid', 'rejected', 'withdrawn')),
+  mentor_by uuid,
+  mentor_name text,
+  mentor_at timestamptz,
+  mentor_note text,
+  board_by uuid,
+  board_name text,
+  board_at timestamptz,
+  board_note text,
+  paid_by uuid,
+  paid_name text,
+  paid_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists resource_requests_match on resource_requests (match_id, created_at);
+create index if not exists resource_requests_by on resource_requests (requested_by, created_at);
+
+-- The services the association offers every mentee and mentor (Zoom,
+-- Claude…), shown on /mentee/ and kept by the direttivo. With \`access\`, the
+-- card has a "Request access" button (resource_access); without, it only says
+-- how to use it. Never a password: how to get one, at most. Hidden rather
+-- than deleted, so the two below never come back once taken off.
+create table if not exists resource_services (
+  id uuid primary key default gen_random_uuid(),
+  key text unique,
+  name text not null,
+  description text not null default '',
+  how text not null default '',
+  link text,
+  access boolean not null default false,
+  hidden boolean not null default false,
+  position integer not null default 0,
+  updated_by uuid,
+  updated_by_name text,
+  updated_at timestamptz not null default now()
+);
+insert into resource_services (key, name, description, how, access, position) values
+  ('zoom', 'Zoom', 'The association''s Zoom, for your project''s calls.',
+   'Write to us privately at info@ais4i.it with the day and time of your call: we send you the details.', false, 1),
+  ('claude', 'Claude', 'Claude for your research and writing.',
+   'Request access with the email you want it on. If you already have a Claude account on that email, you keep it: the association''s space appears beside your own, and you switch between them from the menu at the bottom left. When you accept the invitation, choose to keep both: moving your chats into our space cannot be undone. Otherwise give another email and start a new account.', true, 2)
+on conflict (key) do nothing;
+-- The first texts, placeholders, where nobody has changed them since.
+update resource_services set how = 'Write to us privately at info@ais4i.it with the day and time of your call: we send you the details.'
+  where key = 'zoom' and how = 'Ask the direttivo how to book it.';
+update resource_services set how = 'Request access with the email you want it on. If you already have a Claude account on that email, you keep it: the association''s space appears beside your own, and you switch between them from the menu at the bottom left. When you accept the invitation, choose to keep both: moving your chats into our space cannot be undone. Otherwise give another email and start a new account.'
+  where key = 'claude' and how = 'Request access: the direttivo adds you.';
+
+-- Asking for a service: straight to the direttivo, no mentor. status: pending,
+-- done (access given), declined.
+create table if not exists resource_access (
+  id uuid primary key default gen_random_uuid(),
+  service_id uuid not null references resource_services(id) on delete cascade,
+  requested_by uuid not null references resource_users(id) on delete cascade,
+  note text not null default '',
+  status text not null default 'pending' check (status in ('pending', 'done', 'declined')),
+  decided_by uuid,
+  decided_name text,
+  decided_at timestamptz,
+  decided_note text,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists resource_access_one_pending
+  on resource_access (service_id, requested_by) where status = 'pending';
+-- A service that asks, with the request, the email of the account to add
+-- (Claude's: the one they want it on). Claude asks unless the direttivo has
+-- saved it since.
+alter table resource_services add column if not exists ask_email boolean not null default false;
+update resource_services set ask_email = true
+  where key = 'claude' and not ask_email and updated_by is null;
+alter table resource_access add column if not exists email text;
 `;

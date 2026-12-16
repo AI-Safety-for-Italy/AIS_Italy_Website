@@ -28,7 +28,8 @@ seoTitle: 'Form | AI Safety for Italy'
   </div>
 </div>
 
-<span hidden id="fmFooter" data-copy-en="{{ translations.en.footer.copyright }}" data-copy-it="{{ translations.it.footer.copyright }}"></span>
+{#- Also the links of "Follow us", after sending (followUs in forms-render.js). -#}
+<span hidden id="fmFooter" data-copy-en="{{ translations.en.footer.copyright }}" data-copy-it="{{ translations.it.footer.copyright }}" data-instagram="{{ site.social.instagram }}" data-linkedin="{{ site.social.linkedin }}"></span>
 
 <script src="/assets/js/meet/common.js?v={{ build }}" defer></script>
 <script src="/assets/js/meet/markdown-lite.js?v={{ build }}" defer></script>

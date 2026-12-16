@@ -1,0 +1,35 @@
+---
+title: Mentee resources
+# The page of the mentorship's mentees and mentors: their project's budget,
+# their requests, and the mentors' approvals (server/resources.js). Outside
+# /app/ on purpose: its own Discord sign-in, by the Mentee and Mentor roles,
+# opens this page and nothing of the personal area (server/mentee-auth.js).
+# An empty shell: everything comes from /api/app/mentee.
+permalink: /mentee/
+noindex: true
+excludeFromSitemap: true
+eleventyExcludeFromCollections: true
+meetHead: true
+seoTitle: 'Mentee resources | AI Safety for Italy'
+seoDescription: 'Ask for and approve the resources of the AI Safety for Italy mentorship projects.'
+---
+{% extends "base.njk" %}
+{% block content %}
+<section class="page-hero meet-hero rs-hero">
+  <div class="container rs-hero-inner">
+    <div>
+      <span class="eyebrow">Mentorship</span>
+      <h1>Mentee resources</h1>
+    </div>
+    <div id="rsWho"></div>
+  </div>
+</section>
+
+<section class="meet-main">
+  <div class="container rs-page" id="rsView"></div>
+</section>
+
+<script src="/assets/js/meet/common.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-view.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-mentee.js?v={{ build }}" defer></script>
+{% endblock %}

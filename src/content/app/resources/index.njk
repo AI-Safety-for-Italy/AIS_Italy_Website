@@ -1,0 +1,56 @@
+---
+title: Mentee resources
+# The mentee resources for the direttivo (server/resources.js): the budget of
+# the programme, the requests waiting for them, and every project with its
+# cap. An empty shell: everything comes from /api/app/resources once the
+# server has checked `resources_admin`. Mentees and mentors use /mentee/.
+permalink: /app/resources/
+tool: resources
+wide: true
+noindex: true
+excludeFromSitemap: true
+eleventyExcludeFromCollections: true
+seoTitle: 'Mentee resources | AI Safety for Italy'
+---
+{% extends "app.njk" %}
+{% block actions %}
+<a class="btn btn-outline btn-sm" href="/mentee/" target="_blank" rel="noopener">Open the mentee page</a>
+<a class="btn btn-outline btn-sm" id="rsCsv" href="/api/app/resources?view=export" download hidden>Download CSV</a>
+{% endblock %}
+{% block page %}
+    <div id="rsBoard"></div>
+
+<dialog class="meet-dialog rs-dialog" id="rsPreview" aria-labelledby="rsPreviewTitle">
+  <div class="dialog-body">
+    <div class="rs-dialog-head">
+      <h2 id="rsPreviewTitle">As the mentee sees it</h2>
+      <button type="button" class="btn btn-outline btn-sm" id="rsPreviewClose">Close</button>
+    </div>
+    <div id="rsPreviewBody"></div>
+  </div>
+</dialog>
+
+<dialog class="meet-dialog" id="rsServiceDialog" aria-labelledby="rsServiceTitle">
+  <form class="dialog-body form-grid" id="rsServiceForm" novalidate>
+    <h2 id="rsServiceTitle">Service</h2>
+    <label><span class="form-label">Name</span><input class="form-input is-compact" name="name" maxlength="80" required></label>
+    <label><span class="form-label">What it is for</span><textarea class="form-input is-compact is-short" name="description" maxlength="500"></textarea></label>
+    <label><span class="form-label">How to get it</span><textarea class="form-input is-compact is-short" name="how" maxlength="2000"></textarea>
+      <span class="form-note">Never a password: say whom to ask, or link a booking page.</span></label>
+    <label><span class="form-label">Link (optional)</span><input class="form-input is-compact" name="link" type="url" maxlength="500" placeholder="https://…"></label>
+    <label><span class="form-label">Order</span><input class="form-input is-compact rs-cap-input" name="position" inputmode="numeric"></label>
+    <label class="check-row"><input type="checkbox" name="access"> A “Request access” button: the request comes to the direttivo</label>
+    <label class="check-row"><input type="checkbox" name="askEmail"> With the request, ask for the email of the account to add</label>
+    <label class="check-row"><input type="checkbox" name="hidden"> Hidden from /mentee/</label>
+    <div class="rs-actions">
+      <button type="submit" class="btn btn-primary btn-sm">Save</button>
+      <button type="button" class="btn btn-outline btn-sm" id="rsServiceCancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/assets/js/meet/common.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/app-common.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-view.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-board.js?v={{ build }}" defer></script>
+{% endblock %}

@@ -39,6 +39,17 @@ const COUNTS = {
     };
   },
 
+  // Mentee resources waiting for the direttivo: to approve, or to pay.
+  async resources(user, ctx) {
+    if (!ctx.perms.includes('resources_admin')) return null;
+    const n = await require('./resources').boardTodo();
+    return {
+      count: n,
+      label: n === 1 ? 'request to approve or pay' : 'requests to approve or pay',
+      url: '/app/resources/',
+    };
+  },
+
   // Applications nobody has decided on yet, for those following the board.
   // The contacted ones wait on the applicant, not on the board: not counted.
   async members(user, ctx) {

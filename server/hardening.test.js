@@ -335,6 +335,7 @@ for (const env of ['production', 'preview']) {
       members: false,
       community: false,
       localgroups: false,
+      resources: false,
       review: false,
       upgrade: false,
     });
