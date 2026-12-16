@@ -1,6 +1,9 @@
 /* /mentee/: the mentees and mentors of the mentorship programme, with their
  * projects' resources (server/resources.js). Its own sign-in with Discord
- * (/api/discord?flow=mentee, server/mentee-auth.js): none of /app/'s. */
+ * (/api/discord?flow=mentee, server/mentee-auth.js): none of /app/'s.
+ * Someone of the direttivo signed in on /app/ (`resources_admin`) and not
+ * here sees the page read-only, a project at a time, through /app/'s own
+ * API: no session of this page is made for them, and nothing can be sent. */
 (function () {
   'use strict';
   var M = window.Meet;
@@ -88,6 +91,72 @@
     });
   }
 
+  /** The direttivo's read-only look at the page, a project at a time. */
+  function directorPreview(board) {
+    M.clear(who);
+    M.clear(view);
+    who.appendChild(
+      h(
+        'span',
+        { class: 'rs-who' },
+        'Direttivo preview · ',
+        h('a', { href: '/app/resources/' }, 'Back to Resources')
+      )
+    );
+    var pick = h(
+      'select',
+      { class: 'form-input is-compact rs-preview-pick', 'aria-label': 'Project' },
+      board.projects.map(function (p) {
+        return h('option', { value: p.id }, p.title + ' — ' + p.mentee);
+      })
+    );
+    var body = h('div', { class: 'rs-page' });
+    view.appendChild(
+      h(
+        'div',
+        { class: 'rs-preview-bar', role: 'note' },
+        h(
+          'p',
+          null,
+          'You are seeing this page as a mentee would, read-only. Mentees and mentors sign in with Discord.'
+        ),
+        board.projects.length ? h('label', { class: 'rs-inline' }, 'Project', pick) : null
+      )
+    );
+    view.appendChild(body);
+    function show(id) {
+      M.clear(body);
+      body.appendChild(M.loading());
+      M.api('GET', '/api/app/resources?preview=' + encodeURIComponent(id)).then(
+        function (d) {
+          M.clear(body);
+          var tools = M.resources.services(d.services, null);
+          if (tools) body.appendChild(tools);
+          d.projects.forEach(function (p) {
+            body.appendChild(M.resources.project(p, { categories: d.categories, readOnly: true }));
+          });
+        },
+        function (err) {
+          M.clear(body);
+          body.appendChild(h('p', { class: 'rs-error' }, err.message));
+        }
+      );
+    }
+    pick.addEventListener('change', function () {
+      show(pick.value);
+    });
+    if (board.projects.length) show(board.projects[0].id);
+    else
+      body.appendChild(
+        M.resources.services(
+          board.services.filter(function (sv) {
+            return !sv.hidden;
+          }),
+          null
+        ) || h('p', { class: 'rs-muted' }, 'No projects yet.')
+      );
+  }
+
   function signedOut(message) {
     M.clear(who);
     M.clear(view);
@@ -154,8 +223,13 @@
     M.clear(view);
     view.appendChild(M.loading());
     return M.api('GET', API).then(render, function (err) {
-      if (err.status === 401) signedOut(err.code === 'roles' ? err.message : null);
-      else {
+      if (err.status === 401) {
+        var message = err.code === 'roles' ? err.message : null;
+        // Not signed in here: the direttivo, signed in on /app/, gets the preview.
+        M.api('GET', '/api/app/resources').then(directorPreview, function () {
+          signedOut(message);
+        });
+      } else {
         M.clear(view);
         view.appendChild(h('p', { class: 'rs-error' }, err.message));
       }

@@ -377,6 +377,13 @@ test('"see as the mentee" shows the project read-only', async () => {
   assert.equal(view.projects[0].canRequest, false);
   assert.equal(view.projects[0].requests[0].canDecide, false);
   assert.equal(view.projects[0].requests[0].canWithdraw, false);
+  assert.deepEqual(
+    view.services.map((sv) => [sv.name, sv.mine]),
+    [
+      ['Zoom', null],
+      ['Claude', null],
+    ]
+  );
 });
 
 test('the CSV defuses spreadsheet formulas', async () => {

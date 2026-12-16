@@ -514,14 +514,17 @@ async function preview(user, matchId) {
     [matchId]
   );
   if (!rows.length) throw new HttpError(404, 'No such project');
-  const [people, raw] = await Promise.all([
+  const [people, raw, services] = await Promise.all([
     mentorship.peopleOf(peopleKeys(rows)),
     requestsOf([matchId]),
+    allServices(),
   ]);
   await audit.record(user, 'resources-view', matchId, null);
   return {
     preview: true,
     categories: CATEGORIES,
+    // As /mentee/ shows them: the visible ones, nobody's request on them.
+    services: services.filter((sv) => !sv.hidden).map((sv) => ({ ...sv, mine: null })),
     projects: [
       shapeProject(
         rows[0],
