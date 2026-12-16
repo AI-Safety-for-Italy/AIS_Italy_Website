@@ -1146,10 +1146,15 @@ create table if not exists resource_services (
 );
 insert into resource_services (key, name, description, how, access, position) values
   ('zoom', 'Zoom', 'The association''s Zoom, for your project''s calls.',
-   'Ask the direttivo how to book it.', false, 1),
+   'Write to us privately at info@ais4i.it with the day and time of your call: we send you the details.', false, 1),
   ('claude', 'Claude', 'Claude for your research and writing.',
-   'Request access: the direttivo adds you.', true, 2)
+   'Request access with the email you want it on. If you already have a Claude account on that email, you keep it: the association''s space appears beside your own, and you switch between them from the menu at the bottom left. When you accept the invitation, choose to keep both: moving your chats into our space cannot be undone. Otherwise give another email and start a new account.', true, 2)
 on conflict (key) do nothing;
+-- The first texts, placeholders, where nobody has changed them since.
+update resource_services set how = 'Write to us privately at info@ais4i.it with the day and time of your call: we send you the details.'
+  where key = 'zoom' and how = 'Ask the direttivo how to book it.';
+update resource_services set how = 'Request access with the email you want it on. If you already have a Claude account on that email, you keep it: the association''s space appears beside your own, and you switch between them from the menu at the bottom left. When you accept the invitation, choose to keep both: moving your chats into our space cannot be undone. Otherwise give another email and start a new account.'
+  where key = 'claude' and how = 'Request access: the direttivo adds you.';
 
 -- Asking for a service: straight to the direttivo, no mentor. status: pending,
 -- done (access given), declined.
