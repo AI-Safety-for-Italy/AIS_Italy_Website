@@ -305,6 +305,9 @@
               { class: 'rs-request-main' },
               h('div', { class: 'rs-request-title' }, a.service + ' — ' + a.who),
               h('div', { class: 'rs-muted' }, 'Asked on ' + R.day(a.createdAt)),
+              a.email
+                ? h('p', { class: 'rs-reason' }, 'Account to add: ', h('strong', null, a.email))
+                : null,
               a.note ? h('p', { class: 'rs-reason' }, a.note) : null,
               note,
               h('div', { class: 'rs-actions' }, give, no)
@@ -329,6 +332,7 @@
     f.link.value = (sv && sv.link) || '';
     f.position.value = sv ? String(sv.position) : '';
     f.access.checked = Boolean(sv && sv.access);
+    f.askEmail.checked = Boolean(sv && sv.askEmail);
     f.hidden.checked = Boolean(sv && sv.hidden);
     serviceDialog.showModal();
   }
@@ -346,6 +350,7 @@
         link: f.link.value,
         position: isNaN(position) ? 0 : position,
         access: f.access.checked,
+        askEmail: f.askEmail.checked,
         hidden: f.hidden.checked,
       },
       'Service saved'

@@ -521,16 +521,24 @@ test('access to a service goes straight to the direttivo, once at a time', async
   const zoom = services.find((s) => s.name === 'Zoom');
   const claude = services.find((s) => s.name === 'Claude');
   await rejects(resources.requestAccess(g, { serviceId: zoom.id }), 404); // nothing to ask
-  let view = await resources.requestAccess(g, { serviceId: claude.id, note: 'For the paper' });
+  // Claude asks for the email of the account to add, a valid one.
+  assert.equal(claude.askEmail, true);
+  await rejects(resources.requestAccess(g, { serviceId: claude.id }), 400);
+  await rejects(resources.requestAccess(g, { serviceId: claude.id, email: 'nope' }), 400);
+  let view = await resources.requestAccess(g, {
+    serviceId: claude.id,
+    note: 'For the paper',
+    email: ' Gino.Work@Example.org ',
+  });
   assert.equal(view.services.find((s) => s.id === claude.id).mine.status, 'pending');
-  await rejects(resources.requestAccess(g, { serviceId: claude.id }), 409);
+  await rejects(resources.requestAccess(g, { serviceId: claude.id, email: 'g@example.org' }), 409);
   assert.equal(await resources.boardTodo(), 1);
 
   const dora = await direttivo();
   const board = await resources.boardView(dora);
   assert.deepEqual(
-    board.access.map((a) => [a.service, a.who, a.note]),
-    [['Claude', 'Gino', 'For the paper']]
+    board.access.map((a) => [a.service, a.who, a.note, a.email]),
+    [['Claude', 'Gino', 'For the paper', 'gino.work@example.org']]
   );
   await resources.decideAccess(dora, board.access[0].id, { done: true, note: 'Invited' });
   await rejects(resources.decideAccess(dora, board.access[0].id, { done: false }), 409);
@@ -538,7 +546,11 @@ test('access to a service goes straight to the direttivo, once at a time', async
   const mine = view.services.find((s) => s.id === claude.id).mine;
   assert.deepEqual([mine.status, mine.note], ['done', 'Invited']);
   // Given once, it can be asked again (say, a new account).
-  await resources.requestAccess(g, { serviceId: claude.id });
+  await resources.requestAccess(g, { serviceId: claude.id, email: 'gino@example.org' });
+  // Saved without it, Claude asks no more, and stays so.
+  await resources.saveService(dora, { ...claude, askEmail: false });
+  const after = (await resources.menteeView(g)).services.find((s) => s.id === claude.id);
+  assert.equal(after.askEmail, false);
 });
 
 test('the direttivo adds, changes and hides services; links are web links only', async () => {

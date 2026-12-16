@@ -389,7 +389,7 @@
    * The services every mentee and mentor may use (Zoom, Claude…), as cards.
    * `onAccess(serviceId)` returns a promise; without it, read-only.
    */
-  function services(list, onAccess) {
+  function services(list, onAccess, emailHint) {
     if (!list || !list.length) return null;
     return h(
       'section',
@@ -449,9 +449,53 @@
                 mine ? 'Ask again' : 'Request access'
               );
               ask.addEventListener('click', function () {
-                busy(ask, function () {
-                  return onAccess(s.id);
-                }).catch(function () {});
+                if (!s.askEmail) {
+                  busy(ask, function () {
+                    return onAccess(s.id, {});
+                  }).catch(function () {});
+                  return;
+                }
+                // The account to add: theirs to choose, the Discord one offered.
+                var email = h('input', {
+                  class: 'form-input is-compact',
+                  type: 'email',
+                  autocomplete: 'email',
+                  placeholder: 'you@example.org',
+                  value: emailHint || '',
+                  'aria-label': 'Email for ' + s.name,
+                });
+                var send = h('button', { type: 'submit', class: 'btn btn-primary btn-sm' }, 'Send');
+                var cancel = h(
+                  'button',
+                  { type: 'button', class: 'btn btn-outline btn-sm' },
+                  'Cancel'
+                );
+                var form = h(
+                  'form',
+                  { class: 'rs-access-form', novalidate: true },
+                  h(
+                    'label',
+                    { class: 'rs-muted' },
+                    'The email of the ' + s.name + ' account to add',
+                    email
+                  ),
+                  h('div', { class: 'rs-actions' }, send, cancel)
+                );
+                form.addEventListener('submit', function (e) {
+                  e.preventDefault();
+                  if (!email.value.trim()) {
+                    email.focus();
+                    return;
+                  }
+                  busy(send, function () {
+                    return onAccess(s.id, { email: email.value.trim() });
+                  }).catch(function () {});
+                });
+                cancel.addEventListener('click', function () {
+                  form.replaceWith(ask);
+                });
+                ask.replaceWith(form);
+                email.focus();
               });
               foot.appendChild(ask);
             }

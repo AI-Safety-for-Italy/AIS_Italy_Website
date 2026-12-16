@@ -18996,3 +18996,12 @@ textarea.form-input.iv-notes {
   color: var(--text-tertiary);
   font-size: 0.85rem;
 }
+.rs-access-form {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+}
+.rs-access-form label {
+  display: grid;
+  gap: 0.35rem;
+}

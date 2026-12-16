@@ -54,6 +54,7 @@ const MAX_AMOUNT_CENTS = 1000000; // $10,000 for one request
 const MAX_CAP_CENTS = 10000000;
 const MAX_PER_DAY = 20; // requests one person may make in 24 hours
 const LIMITS = { title: 200, reason: 4000, link: 500, note: 1000 };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SERVICE_LIMITS = { name: 80, description: 500, how: 2000 };
 const ID = /^[0-9a-f-]{36}$/i;
 const OPEN = ['mentor', 'board'];
@@ -246,6 +247,7 @@ async function menteeView(mentee) {
       name: mentee.name,
       avatarUrl: mentee.avatarUrl,
       sides: mentee.sides,
+      email: mentee.email || '',
       test: Boolean(mentee.testKey),
     },
     categories: CATEGORIES,
@@ -626,6 +628,7 @@ function shapeService(s) {
     how: s.how,
     link: s.link,
     access: s.access,
+    askEmail: s.ask_email,
     hidden: s.hidden,
     position: s.position,
   };
@@ -659,7 +662,7 @@ async function servicesFor(mentee) {
 /** The direttivo's queue: who asked for which service, newest last. */
 async function accessRequests() {
   const { rows } = await db.query(
-    `select a.id, a.note, a.status, a.created_at, s.name as service, u.name as who
+    `select a.id, a.note, a.email, a.status, a.created_at, s.name as service, u.name as who
      from resource_access a
      join resource_services s on s.id = a.service_id
      join resource_users u on u.id = a.requested_by
@@ -669,6 +672,7 @@ async function accessRequests() {
     id: r.id,
     service: r.service,
     who: r.who,
+    email: r.email,
     note: r.note,
     createdAt: r.created_at,
   }));
@@ -679,14 +683,19 @@ async function requestAccess(mentee, body = {}) {
   const serviceId = checkId(body.serviceId, 'service');
   const note = text(body.note, 'Note', LIMITS.note, false);
   const { rows } = await db.query(
-    'select id from resource_services where id = $1 and access and not hidden',
+    'select id, ask_email from resource_services where id = $1 and access and not hidden',
     [serviceId]
   );
   if (!rows.length) throw new HttpError(404, 'No such service');
+  let email = null;
+  if (rows[0].ask_email) {
+    email = text(body.email, 'Email', 254, true).toLowerCase();
+    if (!EMAIL.test(email)) throw new HttpError(400, 'Enter a valid email', { field: 'Email' });
+  }
   try {
     await db.query(
-      'insert into resource_access (service_id, requested_by, note) values ($1, $2, $3)',
-      [serviceId, mentee.id, note]
+      'insert into resource_access (service_id, requested_by, note, email) values ($1, $2, $3, $4)',
+      [serviceId, mentee.id, note, email]
     );
   } catch (err) {
     if (err && (err.code === '23505' || /unique/i.test(err.message || ''))) {
@@ -726,6 +735,7 @@ async function saveService(user, body = {}) {
   const how = text(body.how, 'How to get it', SERVICE_LIMITS.how, false);
   const link = cleanLink(body.link);
   const accessible = body.access === true;
+  const askEmail = accessible && body.askEmail === true;
   const hidden = body.hidden === true;
   const position = Number.isInteger(body.position) ? Math.max(0, Math.min(body.position, 999)) : 0;
   let id = body.id;
@@ -734,17 +744,17 @@ async function saveService(user, body = {}) {
     const { rows } = await db.query(
       `update resource_services set name = $2, description = $3, how = $4, link = $5,
          access = $6, hidden = $7, position = $8, updated_by = $9, updated_by_name = $10,
-         updated_at = now()
+         ask_email = $11, updated_at = now()
        where id = $1 returning id`,
-      [id, name, description, how, link, accessible, hidden, position, user.id, user.name]
+      [id, name, description, how, link, accessible, hidden, position, user.id, user.name, askEmail]
     );
     if (!rows.length) throw new HttpError(404, 'No such service');
   } else {
     const { rows } = await db.query(
       `insert into resource_services
-         (name, description, how, link, access, hidden, position, updated_by, updated_by_name)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
-      [name, description, how, link, accessible, hidden, position, user.id, user.name]
+         (name, description, how, link, access, hidden, position, updated_by, updated_by_name, ask_email)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+      [name, description, how, link, accessible, hidden, position, user.id, user.name, askEmail]
     );
     id = rows[0].id;
   }

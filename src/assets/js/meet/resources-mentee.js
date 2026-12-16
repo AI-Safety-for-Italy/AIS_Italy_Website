@@ -78,11 +78,15 @@
         )
       );
     }
-    var tools = M.resources.services(data.services, function (id) {
-      return call('access', { serviceId: id }).then(function () {
-        M.toast('Asked the direttivo');
-      });
-    });
+    var tools = M.resources.services(
+      data.services,
+      function (id, extra) {
+        return call('access', { serviceId: id, email: extra.email }).then(function () {
+          M.toast('Asked the direttivo');
+        });
+      },
+      data.me.email
+    );
     if (tools) view.appendChild(tools);
     if (!data.projects.length) {
       view.appendChild(

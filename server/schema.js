@@ -1167,4 +1167,11 @@ create table if not exists resource_access (
 );
 create unique index if not exists resource_access_one_pending
   on resource_access (service_id, requested_by) where status = 'pending';
+-- A service that asks, with the request, the email of the account to add
+-- (Claude's: the one they want it on). Claude asks unless the direttivo has
+-- saved it since.
+alter table resource_services add column if not exists ask_email boolean not null default false;
+update resource_services set ask_email = true
+  where key = 'claude' and not ask_email and updated_by is null;
+alter table resource_access add column if not exists email text;
 `;
