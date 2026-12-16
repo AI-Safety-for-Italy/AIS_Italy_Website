@@ -25,7 +25,16 @@ const CRM_KEYS = permissions.PERMISSIONS.filter((p) => p.area === 'crm').map((p)
 // hold personal data too and go through this door.
 // So does handing out those keys (`manage_all`, area settings).
 const GUARDED_KEYS = permissions.PERMISSIONS.filter((p) =>
-  ['crm', 'forms', 'members', 'community', 'localgroups', 'review', 'settings'].includes(p.area)
+  [
+    'crm',
+    'forms',
+    'members',
+    'community',
+    'localgroups',
+    'review',
+    'resources',
+    'settings',
+  ].includes(p.area)
 ).map((p) => p.key);
 
 async function requireRecentLogin(user, now = Date.now()) {

@@ -479,7 +479,18 @@
       var otherInput = null;
       var otherBox = null;
       var otherWrap = null;
-      function sync() {
+      // An option that goes alone ("not interested"): ticking it clears the
+      // others, ticking another clears it.
+      function exclusive(e) {
+        var box = e && e.target;
+        if (!multi || !box || !box.checked) return;
+        var alone = box.hasAttribute('data-exclusive');
+        group.querySelectorAll('input[data-option]').forEach(function (i) {
+          if (i !== box && (alone || i.hasAttribute('data-exclusive'))) i.checked = false;
+        });
+      }
+      function sync(e) {
+        exclusive(e);
         var selected = [];
         group.querySelectorAll('input[data-option]').forEach(function (i) {
           if (i.checked) selected.push(i.getAttribute('data-option'));
@@ -501,6 +512,7 @@
           type: multi ? 'checkbox' : 'radio',
           name: 'fm-' + item.id,
           'data-option': o.id,
+          'data-exclusive': o.exclusive ? '' : null,
           onchange: sync,
         });
         input.checked = current.selected.indexOf(o.id) !== -1;

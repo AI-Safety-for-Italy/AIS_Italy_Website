@@ -1,0 +1,166 @@
+/* /mentee/: the mentees and mentors of the mentorship programme, with their
+ * projects' resources (server/resources.js). Its own sign-in with Discord
+ * (/api/discord?flow=mentee, server/mentee-auth.js): none of /app/'s. */
+(function () {
+  'use strict';
+  var M = window.Meet;
+  var h = M.h;
+  var API = '/api/app/mentee';
+  var view = document.getElementById('rsView');
+  var who = document.getElementById('rsWho');
+
+  var ERRORS = {
+    missing_role:
+      'Your Discord account does not have the Mentee or Mentor role. Write to the direttivo if it should.',
+    not_member: 'Your Discord account is not on the AI Safety for Italy server.',
+    denied: 'Discord sign-in was cancelled.',
+    expired: 'The sign-in took too long: try again.',
+    unavailable: 'Discord sign-in is not set up here yet.',
+    failed: 'Discord sign-in did not work: try again in a moment.',
+  };
+
+  function fail(err) {
+    if (err.status === 401) return signedOut(err.code === 'roles' ? err.message : null);
+    M.toast(err.message, true);
+    throw err;
+  }
+
+  function call(action, body) {
+    return M.api('POST', API + '?action=' + action, body).then(render, fail);
+  }
+
+  var act = {
+    request: function (data) {
+      return call('request', data).then(function () {
+        M.toast('Sent to your mentor');
+      });
+    },
+    withdraw: function (id) {
+      return call('withdraw', { id: id });
+    },
+    decide: function (id, approve, note) {
+      return call('decide', { id: id, approve: approve, note: note }).then(function () {
+        M.toast(approve ? 'Approved' : 'Declined');
+      });
+    },
+  };
+
+  function signOut() {
+    M.api('POST', API + '?action=logout', {}).then(function () {
+      signedOut(null);
+    }, fail);
+  }
+
+  function render(data) {
+    M.clear(who);
+    who.appendChild(
+      h(
+        'span',
+        { class: 'rs-who' },
+        'Signed in with Discord as ' + data.me.name + ' · ',
+        h('button', { type: 'button', class: 'rs-linklike', onclick: signOut }, 'Sign out')
+      )
+    );
+    M.clear(view);
+    var tools = M.resources.services(data.services, function (id) {
+      return call('access', { serviceId: id }).then(function () {
+        M.toast('Asked the direttivo');
+      });
+    });
+    if (tools) view.appendChild(tools);
+    if (!data.projects.length) {
+      view.appendChild(
+        h(
+          'div',
+          { class: 'panel empty-state' },
+          h('h3', null, 'We could not find your project'),
+          h(
+            'p',
+            null,
+            'Your Discord account is not linked to a mentorship pair yet, so the budget is not shown. Write to the direttivo: they will link it.'
+          )
+        )
+      );
+      return;
+    }
+    data.projects.forEach(function (p) {
+      view.appendChild(M.resources.project(p, { categories: data.categories, act: act }));
+    });
+  }
+
+  function signedOut(message) {
+    M.clear(who);
+    M.clear(view);
+    var error = (location.search.match(/[?&]error=([\w-]+)/) || [])[1];
+    var text = message || (error && (ERRORS[error] || ERRORS.failed));
+    var box = h(
+      'div',
+      { class: 'panel rs-signin' },
+      h('h2', null, 'Sign in'),
+      h(
+        'p',
+        null,
+        'For the mentees and mentors of the AI Safety for Italy mentorship: ask for what your project needs, and approve your mentees’ requests.'
+      ),
+      text ? h('p', { class: 'rs-error', role: 'alert' }, text) : null,
+      h(
+        'a',
+        { class: 'btn btn-primary', href: '/api/discord?flow=mentee' },
+        'Sign in with Discord'
+      ),
+      h('p', { class: 'rs-muted' }, 'You need the Mentee or Mentor role on our Discord server.')
+    );
+    view.appendChild(box);
+    // On a developer's machine, a stand-in for Discord.
+    M.api('GET', '/api/auth').then(
+      function (info) {
+        if (info.devLogin) box.appendChild(devForm());
+      },
+      function () {}
+    );
+  }
+
+  function devForm() {
+    var name = h('input', { class: 'form-input is-compact', placeholder: 'Name' });
+    var email = h('input', { class: 'form-input is-compact', placeholder: 'Email on the board' });
+    var side = h(
+      'select',
+      { class: 'form-input is-compact' },
+      h('option', { value: 'mentee' }, 'Mentee'),
+      h('option', { value: 'mentor' }, 'Mentor')
+    );
+    var go = h('button', { type: 'submit', class: 'btn btn-outline btn-sm' }, 'Sign in (local)');
+    var form = h(
+      'form',
+      { class: 'rs-dev' },
+      h('strong', null, 'Local development'),
+      name,
+      email,
+      side,
+      go
+    );
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      M.api('POST', API + '?action=dev', { name: name.value, email: email.value, side: side.value })
+        .then(load)
+        .catch(function (err) {
+          M.toast(err.message, true);
+        });
+    });
+    return form;
+  }
+
+  function load() {
+    M.clear(view);
+    view.appendChild(M.loading());
+    return M.api('GET', API).then(render, function (err) {
+      if (err.status === 401) signedOut(err.code === 'roles' ? err.message : null);
+      else {
+        M.clear(view);
+        view.appendChild(h('p', { class: 'rs-error' }, err.message));
+      }
+    });
+  }
+
+  load();
+})();

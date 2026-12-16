@@ -216,17 +216,43 @@ async function schemaOf(formId, version) {
 
 /**
  * A question whose options come from elsewhere (`optionsFrom`) gets them as
- * they are now: the working groups, so the sign-up form follows them.
+ * they are now: the working groups, or the local groups (server/local-groups.js)
+ * followed by "not interested", so the sign-up form follows the boards.
  */
 async function withLiveOptions(schema) {
   if (!schema || !schema.items.some((i) => i.optionsFrom)) return schema;
-  const groups = await require('../community').listGroups();
-  const options = groups.map((g) => ({ id: g.id, label: { it: g.titleIt, en: g.titleEn } }));
+  const from = new Set(schema.items.map((i) => i.optionsFrom).filter(Boolean));
+  const live = {};
+  if (from.has('work_groups')) {
+    const groups = await require('../community').listGroups();
+    live.work_groups = groups.map((g) => ({
+      id: g.id,
+      label: { it: g.titleIt, en: g.titleEn },
+    }));
+  }
+  if (from.has('local_groups')) {
+    const groups = await require('../local-groups').signupOptions();
+    live.local_groups = groups
+      .map((g) => ({ id: g.id, label: { it: g.city, en: g.city } }))
+      .concat([LOCAL_NONE]);
+  }
   return {
     ...schema,
-    items: schema.items.map((i) => (i.optionsFrom === 'work_groups' ? { ...i, options } : i)),
+    items: schema.items.map((i) =>
+      i.optionsFrom && live[i.optionsFrom] ? { ...i, options: live[i.optionsFrom] } : i
+    ),
   };
 }
+
+// The local groups' question always ends with this, which goes alone.
+const LOCAL_NONE = {
+  id: 'none',
+  label: {
+    it: 'Non sono interessato ai gruppi locali',
+    en: 'I am not interested in the local groups',
+  },
+  exclusive: true,
+};
 
 function summary(form, extra = {}) {
   return {

@@ -143,6 +143,15 @@ const PERMISSIONS = [
     area: 'localgroups',
     help: 'The local groups: who leads each, their contacts and the WhatsApp links.',
   },
+  // The mentee resources (server/resources.js): every project's budget and
+  // requests, the direttivo's approvals and payments. Mentees and mentors use
+  // /mentee/ instead, with their Discord roles and no key of this table.
+  {
+    key: 'resources_admin',
+    label: 'Mentee resources',
+    area: 'resources',
+    help: 'Every mentorship project’s budget and requests: approve compute and AI credits, mark as paid, set the caps.',
+  },
   // The calendar (server/calendars.js) opens for every member, and each
   // calendar says itself who sees, edits and manages it. These two are about
   // the calendars as a whole.
@@ -180,10 +189,24 @@ function areas(perms) {
 // Local development (scripts/meet-dev.js) has no Discord server: these stand
 // in for the AIS roles, and the stand-in login lets you pick some.
 // The roles the AIS server really has, highest first.
-const DEV_ROLES = ['Admin', 'Direttivo', 'Organizzatori', 'Partecipanti'].map((name) => ({
-  id: `dev-${name.toLowerCase()}`,
-  name,
-}));
+const DEV_ROLES = ['Admin', 'Direttivo', 'Organizzatori', 'Partecipanti', 'Mentee', 'Mentor'].map(
+  (name) => ({
+    id: `dev-${name.toLowerCase()}`,
+    name,
+  })
+);
+
+/**
+ * The Discord roles that open /mentee/ (server/mentee-auth.js):
+ * { mentee, mentor }, each a role id or null when not set. Env:
+ * DISCORD_ROLE_MENTEE, DISCORD_ROLE_MENTOR; the stand-ins on a developer's
+ * machine without the bot.
+ */
+function menteeRoles() {
+  if (devLogin() && !botConfigured()) return { mentee: 'dev-mentee', mentor: 'dev-mentor' };
+  const id = (name) => String(process.env[name] || '').trim() || null;
+  return { mentee: id('DISCORD_ROLE_MENTEE'), mentor: id('DISCORD_ROLE_MENTOR') };
+}
 
 // What each stand-in role starts with in a fresh local database, so that
 // signing in as one shows what it would see (scripts/meet-dev.js). Only a
@@ -206,6 +229,7 @@ const DEV_DEFAULTS = {
     'local_groups_site',
     'calendar_create',
     'calendar_admin',
+    'resources_admin',
   ],
   'dev-organizzatori': ['seminar', 'event', 'forms', 'mentorship', 'calendar_create'],
   'dev-partecipanti': [],
@@ -235,14 +259,16 @@ function botConfigured() {
   return Boolean(process.env.DISCORD_BOT_TOKEN_AIS_TEAM_AREA && process.env.DISCORD_GUILD_ID);
 }
 
-async function bot(path, { method = 'GET', json } = {}) {
+// timeoutMs: longer for the calls a person waits on and that must not be cut
+// short while Discord is still acting on them (adding someone to the server).
+async function bot(path, { method = 'GET', json, timeoutMs = DISCORD_TIMEOUT_MS } = {}) {
   const headers = { Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN_AIS_TEAM_AREA}` };
   if (json) headers['Content-Type'] = 'application/json';
   const res = await fetchImpl(`${DISCORD_API}${path}`, {
     method,
     headers,
     body: json ? JSON.stringify(json) : undefined,
-    signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const body = await res.json().catch(() => ({}));
   return { status: res.status, ok: res.ok, body };
@@ -699,6 +725,13 @@ async function savePermissions({ roles, people }, actor) {
     const personal = permissions.filter((k) => PEOPLE_ONLY.includes(k));
     if (personal.length)
       throw new HttpError(400, `${roleName}: “${labelOf(personal[0])}” is given to people only`);
+    // A key on the Mentee role would let every mentee into /app/: the role
+    // opens /mentee/ only. Their other roles count as anyone's.
+    if (permissions.length && roleId === menteeRoles().mentee)
+      throw new HttpError(
+        400,
+        `${roleName} opens the mentee resources only: it takes no keys here`
+      );
     if (permissions.length) cleanRoles.push({ roleId, roleName, permissions });
   }
   let cleanPeople = null;
@@ -784,6 +817,7 @@ module.exports = {
   areas,
   DEV_ROLES,
   DEV_DEFAULTS,
+  menteeRoles,
   searchMembers,
   devLogin,
   setFetch,

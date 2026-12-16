@@ -16,6 +16,14 @@
 // (app_settings `local_groups_published`) and rebuilds it; the build takes
 // them from /api/content?part=local-groups (server/local-groups-build.js).
 // Never published, community.yaml's cities stay the site.
+//
+// The sign-up form asks which groups the person wants to join: a choice
+// question whose options are these groups (optionsFrom 'local_groups',
+// server/forms/forms.js), those not paused and with a WhatsApp link, plus "not
+// interested". The welcome email (server/members.js) then carries the
+// national WhatsApp link (kept encrypted with the board, app_settings
+// `local_groups_national`) and the links of the groups chosen, as they are on
+// the board when the person is approved.
 
 const crypto = require('crypto');
 const db = require('./db');
@@ -35,6 +43,7 @@ const MAX_LEADS = 6;
 // The map's viewBox (src/components/italy-map.njk).
 const MAP = { width: 420, height: 560 };
 const PUBLISHED = 'local_groups_published';
+const NATIONAL = 'local_groups_national';
 
 function text(value, label, max, required) {
   const s = String(value == null ? '' : value)
@@ -155,7 +164,66 @@ async function listBoard(user) {
   if (!crm.configured()) throw new HttpError(503, 'CRM_ENCRYPTION_KEY is not set');
   const list = (await rows()).map(boardOut);
   await audit.record(user, 'local-groups-list', null, { groups: list.length });
-  return { groups: list, statuses: STATUSES };
+  return { groups: list, statuses: STATUSES, national: await national() };
+}
+
+// ── The national chat and the sign-up form ──────────────────────────────────
+
+/** The national WhatsApp group's link, kept like the groups' own: { whatsapp }. */
+async function national() {
+  const { rows: found } = await db.query('select value from app_settings where key = $1', [
+    NATIONAL,
+  ]);
+  const sealed = found[0] && found[0].value && found[0].value.encrypted;
+  const plain = sealed ? crm.decrypt(sealed, NATIONAL) : null;
+  return { whatsapp: plain || '' };
+}
+
+/** Sets the national WhatsApp link ({ whatsapp }, '' to remove). Returns { national }. */
+async function saveNational(user, body) {
+  await access.authorize(user, 'local_groups', { fresh: true });
+  if (!crm.configured()) throw new HttpError(503, 'CRM_ENCRYPTION_KEY is not set');
+  const whatsapp = link(body && body.whatsapp, 'National WhatsApp link');
+  if (whatsapp) {
+    await db.query(
+      `insert into app_settings (key, value, updated_at) values ($1, $2::jsonb, now())
+       on conflict (key) do update set value = excluded.value, updated_at = now()`,
+      [NATIONAL, JSON.stringify({ encrypted: crm.encrypt(whatsapp, NATIONAL) })]
+    );
+  } else {
+    await db.query('delete from app_settings where key = $1', [NATIONAL]);
+  }
+  await audit.record(user, 'local-groups-edit', null, { change: 'national whatsapp' });
+  return { national: await national() };
+}
+
+/**
+ * The groups the sign-up form offers: not paused, with a WhatsApp link to
+ * send, by city. [{ id, city }]. Empty when the details cannot be read.
+ */
+async function signupOptions() {
+  if (!crm.configured()) return [];
+  return (await rows())
+    .filter((r) => r.status !== 'paused' && detailsOf(r).whatsapp)
+    .map((r) => ({ id: r.id, city: r.city }));
+}
+
+/**
+ * What the welcome email links to: the national chat and, of the groups
+ * chosen (their ids), those still on the board with a link, by city.
+ * { national: '' | url, groups: [{ city, whatsapp }] }.
+ */
+async function welcomeLinks(ids) {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map(String));
+  const out = { national: '', groups: [] };
+  if (!crm.configured()) return out;
+  out.national = (await national()).whatsapp;
+  if (!wanted.size) return out;
+  out.groups = (await rows())
+    .filter((r) => wanted.has(r.id))
+    .map((r) => ({ city: r.city, whatsapp: detailsOf(r).whatsapp }))
+    .filter((g) => g.whatsapp);
+  return out;
 }
 
 function boardFields(body) {
@@ -402,6 +470,9 @@ module.exports = {
   STATUSES,
   MAP,
   listBoard,
+  saveNational,
+  signupOptions,
+  welcomeLinks,
   saveGroup,
   setStatus,
   deleteGroup,

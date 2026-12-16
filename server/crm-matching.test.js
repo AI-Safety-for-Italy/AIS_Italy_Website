@@ -872,6 +872,10 @@ test('how many mentees a mentor takes: their answer read loosely, their site ent
   // Nothing set for career orientation: the same places.
   assert.equal(ada.orientationCapacity, 3);
   assert.equal(ada.orientationCapacityFrom, 'site');
+  // The board shows the same places as the pairing goes by.
+  ada = (await mentorship.board(me)).mentors.find((m) => m.name === 'Ada Rossi');
+  assert.equal(ada.capacity, 3);
+  assert.equal(ada.orientationCapacity, 3);
 });
 
 test('a mentor on both tracks: career orientation has places of its own', async () => {

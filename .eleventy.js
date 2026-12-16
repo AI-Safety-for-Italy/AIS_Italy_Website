@@ -382,9 +382,14 @@ module.exports = function(eleventyConfig) {
   // per build. Their photos are written before the build starts: the
   // passthrough copy runs alongside the data, so it could miss them otherwise.
   let mentorsPublished;
+  // Likewise the seminars and events published from the dashboard, read once
+  // per build, with their recordings' thumbnails saved up front.
+  let contentPublished;
   eleventyConfig.on('eleventy.before', async () => {
     mentorsPublished = mentorsBuild.load();
+    contentPublished = contentBuild.load();
     mentorsBuild.writePhotos(await mentorsPublished);
+    await contentBuild.saveRecordingThumbnails(await contentPublished);
   });
 
   // Load and expose each data file as global data
@@ -397,9 +402,9 @@ module.exports = function(eleventyConfig) {
       }
       // Seminars and events published from the dashboard (/app/content/)
       // join the YAML's; see server/content-build.js.
-      if (filename === 'events.yaml') return contentBuild.merge(data, await contentBuild.load());
+      if (filename === 'events.yaml') return contentBuild.merge(data, await (contentPublished || contentBuild.load()));
       // The recordings (a YouTube link on a seminar or event) join media.yaml's.
-      if (filename === 'media.yaml') return contentBuild.media(data, await contentBuild.load());
+      if (filename === 'media.yaml') return contentBuild.media(data, await (contentPublished || contentBuild.load()));
       // The directory and the working groups, once published from the
       // dashboard (Member applications); see server/community-build.js.
       // The banners, once saved from the dashboard (Site content → Homepage);

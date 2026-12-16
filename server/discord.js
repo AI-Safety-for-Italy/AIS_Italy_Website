@@ -86,8 +86,10 @@ async function getJson(fetchImpl, url, init, what) {
  * it is in DISCORD_ROLES_IDS or when `allowRoles(roles)` (optional, async)
  * says so: the permissions page lets in the roles it grants keys to, and the
  * people (by Discord user id, the second argument) it grants keys to by name.
+ * `onlyRoles` (role ids), when given, replaces both: the sign-in of /mentee/
+ * (server/mentee-auth.js) lets in the Mentee and Mentor roles and no other.
  */
-async function verify({ code, redirectUri, allowRoles }, fetchImpl = fetch) {
+async function verify({ code, redirectUri, allowRoles, onlyRoles }, fetchImpl = fetch) {
   const c = config();
   const { auth, user } = await exchange({ code, redirectUri }, fetchImpl);
 
@@ -105,9 +107,10 @@ async function verify({ code, redirectUri, allowRoles }, fetchImpl = fetch) {
     throw err;
   }
   const roles = member.roles || [];
-  const allowed =
-    roles.some((role) => c.roleIds.includes(role)) ||
-    (allowRoles && (await allowRoles(roles, user.id)));
+  const allowed = onlyRoles
+    ? roles.some((role) => onlyRoles.includes(role))
+    : roles.some((role) => c.roleIds.includes(role)) ||
+      (allowRoles && (await allowRoles(roles, user.id)));
   if (!allowed) throw new LoginError('missing_role');
 
   // A per-server avatar wins over the account one, like in Discord itself.

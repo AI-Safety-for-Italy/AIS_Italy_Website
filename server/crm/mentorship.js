@@ -262,11 +262,12 @@ async function siteRows() {
 /** The whole board for the page. */
 async function board(user) {
   const { people, unlinked, problems } = await gather();
-  const [state, notes, matches, site] = await Promise.all([
+  const [state, notes, matches, site, places] = await Promise.all([
     states(),
     noteCounts(),
     activeMatches(),
     siteRows(),
+    sitePlaces(),
   ]);
   const matchCount = new Map();
   matches.forEach((m) => {
@@ -283,6 +284,9 @@ async function board(user) {
     .filter((c) => c.kind === 'mentor')
     .forEach((c) => {
       c.online = site.has(c.key) ? !site.get(c.key) : Boolean(siteYaml(c.name));
+      // The places set on their site entry win over the application's answer,
+      // as when a pair is made.
+      withPlaces(c, places);
     });
   const byName = (a, b) => a.name.localeCompare(b.name, 'it');
   const names = new Map(cards.map((c) => [`${c.kind}:${c.key}`, c.name]));
@@ -442,6 +446,27 @@ async function roster() {
       track: m.track,
     })),
   };
+}
+
+/**
+ * What the mentee resources (server/resources.js) show of the people of some
+ * pairs: "kind:key" -> { name, project } (project: a mentor's project title,
+ * or ''). Opens only these people's records when they are a few.
+ */
+async function peopleOf(keys) {
+  const wanted = [...new Set(keys.filter(Boolean))];
+  const out = new Map();
+  const add = (people) =>
+    people.forEach((p, id) => {
+      const c = card(p, undefined, {});
+      out.set(id, { name: c.name, project: c.project });
+    });
+  if (wanted.length <= 6) {
+    for (const key of wanted) add((await gather(key)).people);
+  } else if (wanted.length) {
+    add((await gather()).people);
+  }
+  return out;
 }
 
 // ── One person ───────────────────────────────────────────────────────────────
@@ -1377,6 +1402,7 @@ module.exports = {
   board,
   applicants,
   roster,
+  peopleOf,
   person,
   update,
   addNote,

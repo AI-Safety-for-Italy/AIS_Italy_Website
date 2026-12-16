@@ -1,21 +1,21 @@
 # "What's new" on the home page: the latest initiatives of AI Safety for Italy.
 # Add new items at the top (newest first); only the first three are shown.
 #
-#   type         mentorship | seminar | event (sets the chip on the card)
+#   type         mentorship | seminar | event | podcast (sets the chip on the card)
 #   date         optional, YYYY-MM-DD
 #   details_url  optional internal page: the whole card links to it
 #   link_url     optional button at the bottom; external links open a new tab
 
 items:
-  - id: 6
+  - id: 7
     type: "seminar"
-    date: "2026-10-15"
-    title_en: "Seminar series: first talk on 15 October"
-    title_it: "Ciclo di seminari: primo talk il 15 ottobre"
-    description_en: "Every other Thursday at 18:30. We start online with Enrico Bottazzi on steering a model's behaviour through mechanistic interpretability, then watermarking in AI-generated text (29 October) and geometric approaches to interpretability (12 November)."
-    description_it: "Un giovedì ogni due alle 18:30. Si parte online con Enrico Bottazzi, su come guidare il comportamento di un modello con la mechanistic interpretability; poi il watermarking nei testi generati dall'IA (29 ottobre) e gli approcci geometrici all'interpretabilità (12 novembre)."
+    date: "2026-12-17"
+    title_en: "Next seminar: Latent-Based Attacks Against Large Language Models"
+    title_it: "Prossimo seminario: Latent-Based Attacks Against Large Language Models"
+    description_en: "Thursday 17 December at 18:30, online. Fabio Brau (University of Cagliari) on how a model's refusal is encoded in its internal activations, and how steering them can get around its safety guardrails."
+    description_it: "Giovedì 17 dicembre alle 18:30, online. Fabio Brau (Università di Cagliari) su come il rifiuto di un modello è codificato nelle sue attivazioni interne, e su come manipolarle possa aggirarne le protezioni."
     details_url: "/seminars/"
-    link_url: "https://luma.com/k1yogh3v"
+    link_url: "https://luma.com/m8mzqs2a"
     link_text_en: "Register on Luma"
     link_text_it: "Iscriviti su Luma"
 

@@ -1000,62 +1000,193 @@
       )
     );
 
-    board.appendChild(
+    board.appendChild(pairsPanel(d));
+  }
+
+  /**
+   * The active pairs, by track and then by mentor: one row per mentor (with
+   * the project's co-mentors), their places on that track, and their mentees,
+   * each with a button that ends that pair.
+   */
+  function pairsPanel(d) {
+    var mentorsByKey = {};
+    d.mentors.forEach(function (c) {
+      mentorsByKey[c.key] = c;
+    });
+    var tracks = d.tracks
+      .filter(function (t) {
+        return t.key !== 'both';
+      })
+      .map(function (t) {
+        return t.key;
+      });
+    d.matches.forEach(function (m) {
+      if (tracks.indexOf(m.track) === -1) tracks.push(m.track);
+    });
+
+    var overCount = 0;
+    var groups = tracks
+      .map(function (track) {
+        var rows = {};
+        var order = [];
+        d.matches.forEach(function (m) {
+          if (m.track !== track) return;
+          var co = m.coMentors || [];
+          var id =
+            m.mentor.key +
+            co
+              .map(function (c) {
+                return '+' + c.key;
+              })
+              .join('');
+          if (!rows[id]) {
+            rows[id] = { mentor: m.mentor, coMentors: co, pairs: [] };
+            order.push(id);
+          }
+          rows[id].pairs.push(m);
+        });
+        var list = order
+          .map(function (id) {
+            return rows[id];
+          })
+          .sort(function (a, b) {
+            return a.mentor.name.localeCompare(b.mentor.name, 'it');
+          });
+        list.forEach(function (r) {
+          var c = mentorsByKey[r.mentor.key] || {};
+          r.places = (track === 'orientation' ? c.orientationCapacity : c.capacity) || null;
+          if (r.places && r.pairs.length > r.places) overCount++;
+        });
+        return { track: track, rows: list };
+      })
+      .filter(function (g) {
+        return g.rows.length;
+      });
+
+    var mentorCount = {};
+    d.matches.forEach(function (m) {
+      mentorCount[m.mentor.key] = true;
+    });
+    var mentorTotal = Object.keys(mentorCount).length;
+
+    return h(
+      'div',
+      { class: 'panel' },
       h(
         'div',
-        { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('h2', null, 'Pairs (' + d.matches.length + ')')),
+        { class: 'panel-head crm-pairs-head' },
+        h('h2', null, 'Pairs (' + d.matches.length + ')'),
         d.matches.length
           ? h(
-              'ul',
-              { class: 'crm-pairs' },
-              d.matches.map(function (m) {
-                // A project with co-mentors: all its mentors, one pair.
-                var mentors = [m.mentor.name]
-                  .concat(
-                    (m.coMentors || []).map(function (c) {
-                      return c.name;
-                    })
-                  )
-                  .join(' & ');
-                return h(
-                  'li',
-                  null,
-                  h(
-                    'span',
-                    null,
-                    h('strong', null, mentors),
-                    ' → ',
-                    h('strong', null, m.mentee.name)
-                  ),
-                  h('span', { class: 'crm-tag crm-track-' + m.track }, trackLabel(m.track)),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'link-button',
-                      onclick: function () {
-                        if (
-                          !window.confirm(
-                            'End the pair ' +
-                              mentors +
-                              ' → ' +
-                              m.mentee.name +
-                              '? Both go back to Selected.'
-                          )
-                        )
-                          return;
-                        M.api('POST', API + '?action=end-match', { id: m.id })
-                          .then(load)
-                          .catch(fail);
-                      },
-                    },
-                    'End'
-                  )
-                );
-              })
+              'p',
+              { class: 'crm-pairs-summary' },
+              mentorTotal + (mentorTotal === 1 ? ' mentor' : ' mentors'),
+              overCount
+                ? [' · ', h('span', { class: 'is-over' }, overCount + ' over their places')]
+                : null
             )
-          : h('p', { class: 'panel-note' }, 'No pairs yet.')
+          : null
+      ),
+      groups.length
+        ? groups.map(function (g) {
+            var n = g.rows.reduce(function (sum, r) {
+              return sum + r.pairs.length;
+            }, 0);
+            return h(
+              'section',
+              { class: 'crm-pairs-group' },
+              h(
+                'div',
+                { class: 'crm-pairs-track' },
+                h('span', { class: 'crm-tag crm-track-' + g.track }, trackLabel(g.track)),
+                h('span', null, n + (n === 1 ? ' pair' : ' pairs'))
+              ),
+              h(
+                'ul',
+                { class: 'crm-pairs' },
+                g.rows.map(function (r) {
+                  return pairRow(r);
+                })
+              )
+            );
+          })
+        : h('p', { class: 'panel-note' }, 'No pairs yet.')
+    );
+  }
+
+  function pairRow(r) {
+    var co = r.coMentors.map(function (c) {
+      return c.name;
+    });
+    var mentors = [r.mentor.name].concat(co).join(' & ');
+    var n = r.pairs.length;
+    var over = r.places ? n - r.places : 0;
+    var dots = [];
+    for (var i = 0; i < Math.max(n, r.places || 0); i++) {
+      dots.push(
+        h('span', {
+          class: 'crm-place' + (r.places && i >= r.places ? ' is-over' : i < n ? ' is-taken' : ''),
+        })
+      );
+    }
+    var placesText = r.places
+      ? n +
+        ' of ' +
+        r.places +
+        (r.places === 1 ? ' place' : ' places') +
+        (over > 0 ? ' · ' + over + ' over' : over < 0 ? ' · ' + -over + ' free' : '')
+      : n + (n === 1 ? ' mentee' : ' mentees') + ' · places not set';
+
+    return h(
+      'li',
+      { class: 'crm-pairs-row' },
+      h(
+        'div',
+        { class: 'crm-pairs-mentor' },
+        h('strong', null, r.mentor.name),
+        co.length ? h('span', { class: 'crm-pairs-co' }, '& ' + co.join(' & ')) : null,
+        h(
+          'span',
+          { class: 'crm-pairs-places' + (over > 0 ? ' is-over' : '') },
+          r.places ? h('span', { class: 'crm-places', 'aria-hidden': 'true' }, dots) : null,
+          placesText
+        )
+      ),
+      h(
+        'ul',
+        { class: 'crm-pairs-mentees' },
+        r.pairs.map(function (m) {
+          return h(
+            'li',
+            { class: 'crm-pairs-mentee' },
+            h('span', null, m.mentee.name),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'crm-pairs-end',
+                title: 'End this pair',
+                'aria-label': 'End the pair ' + mentors + ' → ' + m.mentee.name,
+                onclick: function () {
+                  if (
+                    !window.confirm(
+                      'End the pair ' +
+                        mentors +
+                        ' → ' +
+                        m.mentee.name +
+                        '? Both go back to Selected.'
+                    )
+                  )
+                    return;
+                  M.api('POST', API + '?action=end-match', { id: m.id })
+                    .then(load)
+                    .catch(fail);
+                },
+              },
+              '×'
+            )
+          );
+        })
       )
     );
   }

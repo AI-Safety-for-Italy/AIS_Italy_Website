@@ -1056,4 +1056,111 @@ create table if not exists interview_sessions (
 -- for a project (their plan) and for one interview; null: the admins' one.
 alter table interview_plans add column if not exists duration int;
 alter table interview_sessions add column if not exists duration int;
+
+-- ── Mentee resources (/mentee/ and /app/resources/, server/resources.js) ────
+
+-- Who signed in on /mentee/ with Discord (server/mentee-auth.js). Apart from
+-- app_users on purpose: a mentee or mentor signing in there gets no account
+-- of /app/, and a session of one table never names a row of the other.
+create table if not exists resource_users (
+  id uuid primary key default gen_random_uuid(),
+  discord_id text not null unique,
+  name text not null,
+  avatar_url text,
+  email text,
+  roles text[] not null default '{}',
+  roles_checked_at timestamptz,
+  session_version integer not null default 0,
+  last_login_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+-- A project's budget: one per pair of the mentorship board. Without a row the
+-- project has the default cap (server/resources.js, DEFAULT_CAP_CENTS).
+create table if not exists resource_projects (
+  match_id uuid primary key references crm_matches(id) on delete cascade,
+  cap_cents integer not null check (cap_cents >= 0),
+  updated_by uuid,
+  updated_by_name text,
+  updated_at timestamptz not null default now()
+);
+
+-- What a mentee asks for, and who decided what. status:
+--   mentor     waiting for one of the project's mentors
+--   board      approved by the mentor, waiting for the direttivo
+--   approved   to buy or reimburse
+--   paid       bought or reimbursed
+--   rejected   by a mentor (mentor_*) or by the direttivo (board_*)
+--   withdrawn  by the mentee, before it was approved
+create table if not exists resource_requests (
+  id uuid primary key default gen_random_uuid(),
+  match_id uuid not null references crm_matches(id) on delete cascade,
+  requested_by uuid not null references resource_users(id) on delete cascade,
+  requester_key text not null,
+  title text not null,
+  category text not null,
+  amount_cents integer not null check (amount_cents > 0),
+  reason text not null default '',
+  link text,
+  status text not null default 'mentor'
+    check (status in ('mentor', 'board', 'approved', 'paid', 'rejected', 'withdrawn')),
+  mentor_by uuid,
+  mentor_name text,
+  mentor_at timestamptz,
+  mentor_note text,
+  board_by uuid,
+  board_name text,
+  board_at timestamptz,
+  board_note text,
+  paid_by uuid,
+  paid_name text,
+  paid_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists resource_requests_match on resource_requests (match_id, created_at);
+create index if not exists resource_requests_by on resource_requests (requested_by, created_at);
+
+-- The services the association offers every mentee and mentor (Zoom,
+-- Claude…), shown on /mentee/ and kept by the direttivo. With \`access\`, the
+-- card has a "Request access" button (resource_access); without, it only says
+-- how to use it. Never a password: how to get one, at most. Hidden rather
+-- than deleted, so the two below never come back once taken off.
+create table if not exists resource_services (
+  id uuid primary key default gen_random_uuid(),
+  key text unique,
+  name text not null,
+  description text not null default '',
+  how text not null default '',
+  link text,
+  access boolean not null default false,
+  hidden boolean not null default false,
+  position integer not null default 0,
+  updated_by uuid,
+  updated_by_name text,
+  updated_at timestamptz not null default now()
+);
+insert into resource_services (key, name, description, how, access, position) values
+  ('zoom', 'Zoom', 'The association''s Zoom, for your project''s calls.',
+   'Ask the direttivo how to book it.', false, 1),
+  ('claude', 'Claude', 'Claude for your research and writing.',
+   'Request access: the direttivo adds you.', true, 2)
+on conflict (key) do nothing;
+
+-- Asking for a service: straight to the direttivo, no mentor. status: pending,
+-- done (access given), declined.
+create table if not exists resource_access (
+  id uuid primary key default gen_random_uuid(),
+  service_id uuid not null references resource_services(id) on delete cascade,
+  requested_by uuid not null references resource_users(id) on delete cascade,
+  note text not null default '',
+  status text not null default 'pending' check (status in ('pending', 'done', 'declined')),
+  decided_by uuid,
+  decided_name text,
+  decided_at timestamptz,
+  decided_note text,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists resource_access_one_pending
+  on resource_access (service_id, requested_by) where status = 'pending';
 `;

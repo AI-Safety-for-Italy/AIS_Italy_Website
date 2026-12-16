@@ -645,8 +645,88 @@
           });
       });
       box.appendChild(again);
+      if (a.kind !== 'upgrade') box.appendChild(linkJoin(a));
     }
     return box;
+  }
+
+  // Joined after all (e.g. Discord answered too late and the site gave up):
+  // pick their account, the role is given and they count as joined.
+  function linkJoin(a) {
+    var wrap = h('div', { style: 'margin-top:.75rem' });
+    var results = h('div');
+    var timer = null;
+
+    function pick(discordId, label, button) {
+      if (!window.confirm('Count ' + a.name + ' as joined, as ' + label + ' on Discord?')) return;
+      button.disabled = true;
+      M.api('POST', '/api/app/members?action=link-join&id=' + encodeURIComponent(a.id), {
+        discordId: discordId,
+      })
+        .then(function (r) {
+          replace(r.application);
+          M.toast(a.name + ' is in, as ' + r.application.discordName + '.');
+        })
+        .catch(function (err) {
+          button.disabled = false;
+          M.appError(err);
+        });
+    }
+
+    function option(discordId, label) {
+      var b = h(
+        'button',
+        { type: 'button', class: 'btn btn-outline btn-sm', style: 'margin:.25rem .5rem .25rem 0' },
+        label
+      );
+      b.addEventListener('click', function () {
+        pick(discordId, label, b);
+      });
+      return b;
+    }
+
+    // The account Discord gave before the join failed: one click.
+    if (a.discordId) {
+      wrap.appendChild(
+        h(
+          'p',
+          { class: 'panel-note', style: 'margin:.25rem 0' },
+          'Already on the Discord server? Their account was ' + (a.discordName || a.discordId) + '.'
+        )
+      );
+      wrap.appendChild(
+        option(a.discordId, 'Mark as joined (' + (a.discordName || 'this account') + ')')
+      );
+      return wrap;
+    }
+    var search = h('input', {
+      type: 'search',
+      class: 'form-input is-compact',
+      placeholder: 'Already on Discord? Search the server by name…',
+      'aria-label': 'Find ' + a.name + ' on Discord',
+      'data-unsaved-ignore': '',
+    });
+    search.addEventListener('input', function () {
+      clearTimeout(timer);
+      var q = search.value.trim();
+      M.clear(results);
+      if (q.length < 2) return;
+      timer = setTimeout(function () {
+        M.api('GET', '/api/app/members?people=' + encodeURIComponent(q))
+          .then(function (d) {
+            M.clear(results);
+            if (!d.people.length)
+              results.appendChild(h('p', { class: 'panel-note' }, 'Nobody found.'));
+            d.people.forEach(function (p) {
+              results.appendChild(option(p.discordId, p.name));
+            });
+          })
+          .catch(M.appError);
+      }, 250);
+    });
+    wrap.appendChild(search);
+    wrap.appendChild(results);
+    return wrap;
   }
 
   function replace(app) {

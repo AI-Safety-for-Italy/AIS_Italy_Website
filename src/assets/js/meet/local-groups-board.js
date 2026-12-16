@@ -19,7 +19,7 @@
   var panel = document.getElementById('lgPanel');
   var form = document.getElementById('lgForm');
 
-  var data = null; // { groups, statuses }
+  var data = null; // { groups, statuses, national }
   var q = '';
   var mode = 'board'; // or 'table'
   try {
@@ -110,6 +110,7 @@
   newBtn.addEventListener('click', function () {
     openGroup(null);
   });
+  document.getElementById('lgNational').addEventListener('click', openNational);
 
   function visible(g) {
     if (!q) return true;
@@ -585,6 +586,58 @@
     fields.saved();
     if (!panel.open) panel.showModal();
     city.focus();
+  }
+
+  // The national WhatsApp group: its link goes in every welcome email, with
+  // those of the local groups the person chose on the registration form.
+  function openNational() {
+    M.clear(form);
+    var now = (data.national && data.national.whatsapp) || '';
+    var whatsapp = input(
+      { type: 'url', maxlength: '500', placeholder: 'https://chat.whatsapp.com/…' },
+      now
+    );
+    var errorEl = h('div', { class: 'form-error', role: 'alert', hidden: true });
+    var save = h('button', { class: 'btn btn-primary btn-sm', type: 'submit' }, 'Save');
+    form.appendChild(h('h2', { id: 'lgTitle' }, 'National WhatsApp group'));
+    form.appendChild(
+      field(
+        'Invite link',
+        whatsapp,
+        'Every welcome email carries it, with the links of the local groups the person chose on the registration form. Empty: the email leaves it out. Only the board sees it.'
+      )
+    );
+    form.appendChild(errorEl);
+    form.appendChild(
+      h(
+        'div',
+        { class: 'lg-dialog-actions' },
+        h('span', { style: 'flex:1' }),
+        h('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: close }, 'Cancel'),
+        save
+      )
+    );
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      errorEl.hidden = true;
+      save.disabled = true;
+      M.api('POST', API + '?action=national', { whatsapp: whatsapp.value.trim() })
+        .then(function (r) {
+          data.national = r.national;
+          fields.saved();
+          panel.close();
+          M.toast('Saved');
+        })
+        .catch(function (err) {
+          save.disabled = false;
+          if (err.status === 401) return M.appError(err);
+          errorEl.textContent = err.message;
+          errorEl.hidden = false;
+        });
+    };
+    fields.saved();
+    if (!panel.open) panel.showModal();
+    whatsapp.focus();
   }
 
   function remove(g) {
