@@ -1,7 +1,7 @@
 // Tests for the mentee resources (server/resources.js), their page's own
 // sign-in (server/mentee-auth.js) and both APIs, on the invented sheets of
 // server/crm/fixtures.js: mentor Ada and mentee Gino make one project, mentor
-// Bruno another. Run with `npm run test:meet`.
+// Bruno another. A project is known by its lead mentor's key. Run with `npm run test:meet`.
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -26,7 +26,6 @@ const BRUNO = () => crm.personKey('bruno@example.org');
 const OTHER_MENTEE = () => crm.personKey('someone@example.org');
 
 let adaGino;
-let brunoOther;
 
 beforeEach(async () => {
   await testDb.fresh();
@@ -54,13 +53,10 @@ beforeEach(async () => {
       [ADA(), GINO()]
     )
   ).rows[0].id;
-  brunoOther = (
-    await db.query(
-      `insert into crm_matches (mentor_key, mentee_key, track) values ($1, $2, 'projects')
-       returning id`,
-      [BRUNO(), OTHER_MENTEE()]
-    )
-  ).rows[0].id;
+  await db.query(
+    `insert into crm_matches (mentor_key, mentee_key, track) values ($1, $2, 'projects')`,
+    [BRUNO(), OTHER_MENTEE()]
+  );
 });
 
 /** Someone signed in on /mentee/, as requireMentee gives them. */
@@ -87,7 +83,7 @@ async function rejects(promise, status) {
 
 function ask(mentee, extra = {}) {
   return resources.createRequest(mentee, {
-    matchId: adaGino,
+    project: ADA(),
     title: 'Dataset licence',
     category: 'data',
     amount: '120',
@@ -202,9 +198,9 @@ test('the sign-in of /mentee/ lets in its two roles and no other', async () => {
 test('the mentee sees their project, the mentor theirs, nobody another', async () => {
   const g = await resources.menteeView(await gino());
   assert.equal(g.projects.length, 1);
-  assert.equal(g.projects[0].id, adaGino);
+  assert.equal(g.projects[0].id, ADA());
   assert.equal(g.projects[0].role, 'mentee');
-  assert.equal(g.projects[0].mentee, 'Gino Mentee');
+  assert.deepEqual(g.projects[0].mentees, ['Gino Mentee']);
   assert.deepEqual(g.projects[0].mentors, ['Ada Esempio']);
   assert.equal(g.projects[0].title, 'Sonde lineari sui modelli piccoli');
   assert.equal(g.projects[0].totals.cap, 50000);
@@ -212,7 +208,7 @@ test('the mentee sees their project, the mentor theirs, nobody another', async (
   const a = await resources.menteeView(await ada());
   assert.deepEqual(
     a.projects.map((p) => [p.id, p.role]),
-    [[adaGino, 'mentor']]
+    [[ADA(), 'mentor']]
   );
   // A mentor's email with the Mentee role only: the mentor side stays shut.
   const adaAsMentee = await signIn('Ada2', 'ada@example.org', ['r-mentee']);
@@ -229,7 +225,7 @@ test('a Discord account linked on the members board finds its project without th
     [GINO()]
   );
   const g = await signIn('Gino', null, ['r-mentee']);
-  assert.equal((await resources.menteeView(g)).projects[0].id, adaGino);
+  assert.equal((await resources.menteeView(g)).projects[0].id, ADA());
 });
 
 // ── Asking ──────────────────────────────────────────────────────────────────
@@ -245,7 +241,8 @@ test('a request is checked: own project, a kind, a sum, a web link', async () =>
   assert.equal(view.projects[0].totals.waiting, 12000);
   assert.equal(view.projects[0].totals.left, 38000);
 
-  await rejects(ask(g, { matchId: brunoOther }), 403);
+  await rejects(ask(g, { project: BRUNO() }), 403);
+  await rejects(ask(g, { project: 'not a key!' }), 400);
   await rejects(ask(g, { category: 'yacht' }), 400);
   await rejects(ask(g, { amount: '-5' }), 400);
   await rejects(ask(g, { amount: '1.234' }), 400);
@@ -341,14 +338,15 @@ test('the direttivo needs its key, approves, pays, and sets the caps', async () 
   await rejects(resources.markPaid(dora, credits), 409); // not approved yet
   await resources.boardDecide(dora, credits, { approve: true });
   view = await resources.markPaid(dora, credits);
-  const project = view.projects.find((p) => p.id === adaGino);
+  const project = view.projects.find((p) => p.id === ADA());
   assert.equal(project.requests[0].status, 'paid');
   assert.equal(project.requests[0].paid.name, 'Dora');
   assert.equal(view.budget.paid, 8000);
   assert.equal(view.budget.left, 742000);
 
-  view = await resources.setCap(dora, adaGino, { cap: '1200' });
-  assert.equal(view.projects.find((p) => p.id === adaGino).totals.cap, 120000);
+  view = await resources.setCap(dora, ADA(), { cap: '1200' });
+  assert.equal(view.projects.find((p) => p.id === ADA()).totals.cap, 120000);
+  await rejects(resources.setCap(dora, GINO(), { cap: '10' }), 404); // no such project
   view = await resources.setTotal(dora, { total: '8000' });
   assert.equal(view.budget.total, 800000);
 
@@ -372,7 +370,7 @@ test('a direttivo member who is also the mentee cannot approve their own request
 test('"see as the mentee" shows the project read-only', async () => {
   const dora = await direttivo();
   await ask(await gino());
-  const view = await resources.preview(dora, adaGino);
+  const view = await resources.preview(dora, ADA());
   assert.equal(view.preview, true);
   assert.equal(view.projects[0].canRequest, false);
   assert.equal(view.projects[0].requests[0].canDecide, false);
@@ -405,12 +403,12 @@ test('the mentee API: sign-in cookie, a request, signing out', async () => {
   const cookie = `${menteeAuth.COOKIE}=${menteeAuth.makeSession(row.id, 0)}`;
   let res = await call(menteeApi, { url: '/api/app/mentee', cookie });
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.projects[0].id, adaGino);
+  assert.equal(res.body.projects[0].id, ADA());
   res = await call(menteeApi, {
     method: 'POST',
     url: '/api/app/mentee?action=request',
     cookie,
-    body: { matchId: adaGino, title: 'GPU', category: 'compute', amount: 30, reason: 'Runs' },
+    body: { project: ADA(), title: 'GPU', category: 'compute', amount: 30, reason: 'Runs' },
   });
   assert.equal(res.statusCode, 201);
   res = await call(menteeApi, {
@@ -427,9 +425,14 @@ test('the mentee API: sign-in cookie, a request, signing out', async () => {
 test('"see as the mentor" shows the mentor’s side, read-only', async () => {
   const dora = await direttivo();
   await ask(await gino());
-  const view = await resources.preview(dora, adaGino, 'mentor');
+  const view = await resources.preview(dora, ADA(), 'mentor');
   assert.equal(view.projects[0].role, 'mentor');
   assert.equal(view.projects[0].requests[0].canDecide, false);
+  // Claude is for mentees only: not on the mentor's side.
+  assert.deepEqual(
+    view.services.map((sv) => sv.name),
+    ['Zoom']
+  );
 });
 
 test('test sessions of the direttivo: on dev only, as that one person', async () => {
@@ -443,31 +446,31 @@ test('test sessions of the direttivo: on dev only, as that one person', async ()
   // Production (and anywhere not dev): refused.
   process.env.VERCEL_ENV = 'production';
   try {
-    await rejects(resources.startTest(dora, adaGino, 'mentee'), 404);
+    await rejects(resources.startTest(dora, ADA(), 'mentee'), 404);
     process.env.VERCEL_ENV = 'preview';
-    const asGino = await asSession(await resources.startTest(dora, adaGino, 'mentee'));
-    const asAda = await asSession(await resources.startTest(dora, adaGino, 'mentor'));
+    const asGino = await asSession(await resources.startTest(dora, ADA(), 'mentee'));
+    const asAda = await asSession(await resources.startTest(dora, ADA(), 'mentor'));
     const seen = await resources.menteeView(asGino);
     assert.equal(seen.me.test, true);
     assert.deepEqual(
       seen.projects.map((p) => [p.id, p.role]),
-      [[adaGino, 'mentee']]
+      [[ADA(), 'mentee']]
     );
     await ask(asGino);
     const mentor = await resources.menteeView(asAda);
     assert.deepEqual(
       mentor.projects.map((p) => [p.id, p.role]),
-      [[adaGino, 'mentor']]
+      [[ADA(), 'mentor']]
     );
     assert.equal(requestsOf(mentor)[0].canDecide, true);
     // Back in production, a test session made before opens nothing.
-    const row = await resources.startTest(dora, adaGino, 'mentee');
+    const row = await resources.startTest(dora, ADA(), 'mentee');
     process.env.VERCEL_ENV = 'production';
     await rejects(asSession(row), 401);
     // Not for those without the key.
     process.env.VERCEL_ENV = 'preview';
     const nobody = await auth.upsertDiscordUser({ discordId: 'app-x', name: 'X', roles: [] });
-    await rejects(resources.startTest(nobody, adaGino, 'mentee'), 403);
+    await rejects(resources.startTest(nobody, ADA(), 'mentee'), 403);
   } finally {
     delete process.env.VERCEL_ENV;
   }
@@ -500,23 +503,24 @@ test('the direttivo API answers only to its key', async () => {
 
 // ── Services: Zoom, Claude… ─────────────────────────────────────────────────
 
-test('Zoom and Claude are there from the start; Claude asks for access', async () => {
+test('Zoom and Claude are there from the start; Claude, for mentees, asks for access', async () => {
   const view = await resources.menteeView(await gino());
   assert.deepEqual(
-    view.services.map((s) => [s.name, s.access]),
+    view.services.map((s) => [s.name, s.access, s.menteesOnly]),
     [
-      ['Zoom', false],
-      ['Claude', true],
+      ['Zoom', false, false],
+      ['Claude', true, true],
     ]
   );
-  // Mentors see them too, and so does someone with no project yet.
-  assert.equal((await resources.menteeView(await ada())).services.length, 2);
-  const pia = await signIn('Pia', 'pia@example.org', ['r-mentee']);
-  assert.equal((await resources.menteeView(pia)).services.length, 2);
+  // A mentor sees Zoom only, and so does someone with no mentor yet.
+  const names = async (who) => (await resources.menteeView(who)).services.map((s) => s.name);
+  assert.deepEqual(await names(await ada()), ['Zoom']);
+  assert.deepEqual(await names(await signIn('Pia', 'pia@example.org', ['r-mentee'])), ['Zoom']);
 });
 
-test('access to a service goes straight to the direttivo, once at a time', async () => {
+test('Claude: the mentee asks, their mentor approves, then the direttivo, once at a time', async () => {
   const g = await gino();
+  const a = await ada();
   const services = (await resources.menteeView(g)).services;
   const zoom = services.find((s) => s.name === 'Zoom');
   const claude = services.find((s) => s.name === 'Claude');
@@ -530,23 +534,53 @@ test('access to a service goes straight to the direttivo, once at a time', async
     note: 'For the paper',
     email: ' Gino.Work@Example.org ',
   });
-  assert.equal(view.services.find((s) => s.id === claude.id).mine.status, 'pending');
+  assert.equal(view.services.find((s) => s.id === claude.id).mine.status, 'mentor');
   await rejects(resources.requestAccess(g, { serviceId: claude.id, email: 'g@example.org' }), 409);
+  // A mentor cannot ask for it.
+  await rejects(resources.requestAccess(a, { serviceId: claude.id, email: 'a@example.org' }), 403);
+
+  // The mentor's turn: the direttivo sees nothing yet.
+  const dora = await direttivo();
+  assert.equal(await resources.boardTodo(), 0);
+  assert.equal((await resources.boardView(dora)).access.length, 0);
+  const asked = (await resources.menteeView(a)).accessToDecide;
+  assert.deepEqual(
+    asked.map((x) => [x.service, x.who, x.note]),
+    [['Claude', 'Gino', 'For the paper']]
+  );
+  assert.equal((await resources.menteeView(g)).accessToDecide.length, 0);
+  // Another mentor, or the mentee, cannot answer it; the direttivo not yet.
+  await rejects(resources.mentorAccess(await bruno(), asked[0].id, { approve: true }), 409);
+  await rejects(resources.mentorAccess(g, asked[0].id, { approve: true }), 403);
+  await rejects(resources.decideAccess(dora, asked[0].id, { done: true }), 409);
+  await resources.mentorAccess(a, asked[0].id, { approve: true });
+  await rejects(resources.mentorAccess(a, asked[0].id, { approve: true }), 409);
+  assert.equal(
+    (await resources.menteeView(g)).services.find((s) => s.id === claude.id).mine.status,
+    'pending'
+  );
   assert.equal(await resources.boardTodo(), 1);
 
-  const dora = await direttivo();
   const board = await resources.boardView(dora);
   assert.deepEqual(
-    board.access.map((a) => [a.service, a.who, a.note, a.email]),
-    [['Claude', 'Gino', 'For the paper', 'gino.work@example.org']]
+    board.access.map((x) => [x.service, x.who, x.note, x.email, x.mentor]),
+    [['Claude', 'Gino', 'For the paper', 'gino.work@example.org', 'Ada']]
   );
   await resources.decideAccess(dora, board.access[0].id, { done: true, note: 'Invited' });
   await rejects(resources.decideAccess(dora, board.access[0].id, { done: false }), 409);
   view = await resources.menteeView(g);
   const mine = view.services.find((s) => s.id === claude.id).mine;
   assert.deepEqual([mine.status, mine.note], ['done', 'Invited']);
-  // Given once, it can be asked again (say, a new account).
+  // Given once, it can be asked again (say, a new account); the mentor may decline.
   await resources.requestAccess(g, { serviceId: claude.id, email: 'gino@example.org' });
+  const again = (await resources.menteeView(a)).accessToDecide[0];
+  await resources.mentorAccess(a, again.id, { approve: false, note: 'Use the first one' });
+  const declined = (await resources.menteeView(g)).services.find((s) => s.id === claude.id).mine;
+  assert.deepEqual(
+    [declined.status, declined.note, declined.by],
+    ['declined', 'Use the first one', 'Ada']
+  );
+  assert.equal(await resources.boardTodo(), 0);
   // Saved without it, Claude asks no more, and stays so.
   await resources.saveService(dora, { ...claude, askEmail: false });
   const after = (await resources.menteeView(g)).services.find((s) => s.id === claude.id);
@@ -572,4 +606,72 @@ test('the direttivo adds, changes and hides services; links are web links only',
   assert.equal(board.services.find((s) => s.id === overleaf.id).hidden, true);
   const names = (await resources.menteeView(await gino())).services.map((s) => s.name);
   assert.deepEqual(names, ['Zoom', 'Claude']);
+});
+
+// ── A project, several mentees ──────────────────────────────────────────────
+
+test('the mentees of one mentor are one project: one budget, every request seen', async () => {
+  const LIA = crm.personKey('lia@example.org');
+  await db.query(
+    `insert into crm_matches (mentor_key, mentee_key, track) values ($1, $2, 'projects')`,
+    [ADA(), LIA]
+  );
+  const g = await gino();
+  const lia = await signIn('Lia', 'lia@example.org', ['r-mentee']);
+  await ask(g, { amount: '300' });
+  const view = await ask(lia, { amount: '150', title: 'Cloud credits' });
+  assert.equal(view.projects.length, 1);
+  const p = view.projects[0];
+  assert.equal(p.id, ADA());
+  assert.equal(p.mentees.length, 2);
+  assert.equal(p.totals.waiting, 45000);
+  assert.equal(p.totals.left, 5000);
+  // Each sees both, and withdraws only their own.
+  assert.deepEqual(
+    p.requests.map((r) => [r.title, r.canWithdraw]),
+    [
+      ['Cloud credits', true],
+      ['Dataset licence', false],
+    ]
+  );
+  assert.equal(p.requests[1].by, 'Gino Mentee');
+  // The mentor sees one project; past the cap together, the direttivo too.
+  const a = await ada();
+  const mentor = await resources.menteeView(a);
+  assert.equal(mentor.projects.length, 1);
+  const [cloud, data] = mentor.projects[0].requests.map((r) => r.id);
+  await resources.mentorDecide(a, data, { approve: true });
+  const after = await resources.mentorDecide(a, cloud, { approve: true });
+  assert.equal(requestsOf(after).find((r) => r.id === cloud).status, 'approved');
+  await ask(g, { amount: '60' });
+  const third = requestsOf(await resources.menteeView(a))[0].id;
+  const over = await resources.mentorDecide(a, third, { approve: true });
+  assert.equal(requestsOf(over).find((r) => r.id === third).status, 'board');
+  // The direttivo: one project, its cap given once.
+  const board = await resources.boardView(await direttivo());
+  assert.equal(board.projects.filter((x) => x.id === ADA()).length, 1);
+  assert.equal(board.budget.capsGiven, 100000);
+});
+
+test('career orientation pairs have no budget, and still ask for Claude', async () => {
+  const ORI = crm.personKey('ori@example.org');
+  await db.query(
+    `insert into crm_matches (mentor_key, mentee_key, track) values ($1, $2, 'orientation')`,
+    [BRUNO(), ORI]
+  );
+  const ori = await signIn('Ori', 'ori@example.org', ['r-mentee']);
+  const view = await resources.menteeView(ori);
+  assert.equal(view.projects.length, 0);
+  assert.equal(view.paired, true);
+  const claude = view.services.find((s) => s.name === 'Claude');
+  await resources.requestAccess(ori, { serviceId: claude.id, email: 'ori@example.org' });
+  await rejects(ask(ori, { project: BRUNO() }), 403);
+  const b = await bruno();
+  const asked = (await resources.menteeView(b)).accessToDecide;
+  assert.equal(asked.length, 1);
+  await resources.mentorAccess(b, asked[0].id, { approve: true });
+  assert.equal(await resources.boardTodo(), 1);
+  // Not a project of the direttivo's page.
+  const board = await resources.boardView(await direttivo());
+  assert.equal(board.projects.length, 2);
 });

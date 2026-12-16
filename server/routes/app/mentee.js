@@ -6,7 +6,8 @@
 //   POST   ?action=request { matchId, title, category, amount, reason, link? }
 //   POST   ?action=withdraw { id }            -> the mentee takes a request back
 //   POST   ?action=decide { id, approve, note? }  -> a mentor's answer
-//   POST   ?action=access { serviceId, note? }    -> asks the direttivo for a service
+//   POST   ?action=access { serviceId, note?, email? } -> asks for a service
+//   POST   ?action=access-decide { id, approve, note? } -> a mentor's answer to it
 //   POST   ?action=logout                     -> signs out, on every device
 //   POST   ?action=dev { name, side, email }  -> local development only
 // Signing in is a trip to Discord: /api/discord?flow=mentee.
@@ -64,6 +65,8 @@ module.exports = route({
     else if (action === 'decide')
       sendJson(res, 200, await resources.mentorDecide(mentee, body.id, body));
     else if (action === 'access') sendJson(res, 200, await resources.requestAccess(mentee, body));
+    else if (action === 'access-decide')
+      sendJson(res, 200, await resources.mentorAccess(mentee, body.id, body));
     else throw new HttpError(400, 'Unknown action');
   },
 });

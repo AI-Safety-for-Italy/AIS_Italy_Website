@@ -108,7 +108,13 @@
       );
       row
         .querySelector('.rs-request-title')
-        .appendChild(h('span', { class: 'rs-muted' }, ' — ' + it.p.mentee + ', ' + it.p.title));
+        .appendChild(
+          h(
+            'span',
+            { class: 'rs-muted' },
+            ' — ' + (r.by || it.p.mentees.join(', ')) + ', ' + it.p.title
+          )
+        );
       if (r.status === 'approved') {
         var paid = h('button', { type: 'button', class: 'btn btn-primary btn-sm' }, 'Mark as paid');
         paid.addEventListener('click', function () {
@@ -209,7 +215,7 @@
         h(
           'div',
           { class: 'rs-muted' },
-          p.mentee + ' · ' + p.mentors.join(', ') + (p.active ? '' : ' · pair ended')
+          p.mentees.join(', ') + ' · ' + p.mentors.join(', ') + (p.active ? '' : ' · pairs ended')
         )
       ),
       h(
@@ -238,14 +244,14 @@
         h(
           'p',
           { class: 'panel-note' },
-          'A project is an active pair of the mentorship board. Each starts with ' +
+          'A project is a mentor’s project on the board’s projects track, its mentees sharing one budget. Each starts with ' +
             R.money(data.defaultCap) +
-            '.'
+            '. Career orientation pairs have no budget.'
         )
       )
     );
     if (!data.projects.length) {
-      box.appendChild(h('p', { class: 'rs-muted' }, 'No pairs on the mentorship board yet.'));
+      box.appendChild(h('p', { class: 'rs-muted' }, 'No projects on the mentorship board yet.'));
       return box;
     }
     box.appendChild(h('ul', { class: 'rs-project-rows' }, data.projects.map(projectRow)));
@@ -308,6 +314,7 @@
               a.email
                 ? h('p', { class: 'rs-reason' }, 'Account to add: ', h('strong', null, a.email))
                 : null,
+              a.mentor ? h('p', { class: 'rs-muted' }, 'Approved by ' + a.mentor) : null,
               a.note ? h('p', { class: 'rs-reason' }, a.note) : null,
               note,
               h('div', { class: 'rs-actions' }, give, no)
@@ -333,6 +340,7 @@
     f.position.value = sv ? String(sv.position) : '';
     f.access.checked = Boolean(sv && sv.access);
     f.askEmail.checked = Boolean(sv && sv.askEmail);
+    f.menteesOnly.checked = Boolean(sv && sv.menteesOnly);
     f.hidden.checked = Boolean(sv && sv.hidden);
     serviceDialog.showModal();
   }
@@ -351,6 +359,7 @@
         position: isNaN(position) ? 0 : position,
         access: f.access.checked,
         askEmail: f.askEmail.checked,
+        menteesOnly: f.menteesOnly.checked,
         hidden: f.hidden.checked,
       },
       'Service saved'
@@ -394,6 +403,7 @@
                 'div',
                 { class: 'rs-muted' },
                 (sv.access ? 'Request access' : 'Instructions only') +
+                  (sv.menteesOnly ? ' · mentees only, their mentor first' : '') +
                   (sv.hidden ? ' · hidden' : '')
               )
             ),

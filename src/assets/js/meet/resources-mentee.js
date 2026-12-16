@@ -46,6 +46,11 @@
         M.toast(approve ? 'Approved' : 'Declined');
       });
     },
+    accessDecide: function (id, approve, note) {
+      return call('access-decide', { id: id, approve: approve, note: note }).then(function () {
+        M.toast(approve ? 'Approved: on to the direttivo' : 'Declined');
+      });
+    },
   };
 
   function signOut() {
@@ -82,12 +87,15 @@
       data.services,
       function (id, extra) {
         return call('access', { serviceId: id, email: extra.email }).then(function () {
-          M.toast('Asked the direttivo');
+          M.toast('Asked');
         });
       },
       data.me.email
     );
+    var asked = M.resources.accessToDecide(data.accessToDecide, act.accessDecide);
+    if (asked) view.appendChild(asked);
     if (tools) view.appendChild(tools);
+    if (!data.projects.length && data.paired) return;
     if (!data.projects.length) {
       view.appendChild(
         h(
@@ -124,7 +132,7 @@
       'select',
       { class: 'form-input is-compact rs-preview-pick', 'aria-label': 'Project' },
       board.projects.map(function (p) {
-        return h('option', { value: p.id }, p.title + ' — ' + p.mentee);
+        return h('option', { value: p.id }, p.title + ' — ' + p.mentees.join(', '));
       })
     );
     var side = h(

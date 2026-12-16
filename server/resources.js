@@ -1,10 +1,11 @@
 // The mentee resources ("rapid grants"): what the mentorship projects ask to
 // spend, who approved it, and what was paid.
 //
-// Nothing is handed to the projects. Each project (an active pair of the
-// mentorship board, crm_matches) has a cap, $500 unless the direttivo sets
-// another; its mentee asks, one of its mentors decides, and the direttivo
-// buys or reimburses centrally. Two sides:
+// Nothing is handed to the projects. A project is the pairs of the board's
+// projects track (crm_matches) with the same lead mentor: its mentees share
+// one cap, $500 unless the direttivo sets another (resource_caps). A mentee
+// asks, one of its mentors decides, and the direttivo buys or reimburses
+// centrally. Career orientation pairs have no budget. Two sides:
 //
 //   /mentee/ (api/app/mentee, server/mentee-auth.js): the mentees and mentors,
 //     signed in with their Discord roles, see their own projects only. Which
@@ -15,7 +16,8 @@
 //     what was paid and sets the caps.
 //
 // The rules, all checked here and never only on the page:
-//   - a mentee asks for their own project only; a mentor decides on their own
+//   - a mentee asks for their own project only, and sees what the project's
+//     other mentees asked; a mentor decides on their own
 //     projects only, never on a request they made themselves;
 //   - compute and AI API credits need the direttivo after the mentor, and so
 //     does anything that takes a project over its cap (checked when the mentor
@@ -26,8 +28,9 @@
 //
 // Besides the budget, the services every mentee and mentor may use (Zoom,
 // Claude…, resource_services), kept by the direttivo: a card saying how to
-// use each, and for some a "Request access" that goes straight to the
-// direttivo, no mentor and no amount (resource_access).
+// use each, and for some a "Request access", no amount (resource_access).
+// It goes to the direttivo; for a service for mentees only (Claude), to the
+// mentee's mentor first.
 
 const db = require('./db');
 const { HttpError } = require('./http');
@@ -55,8 +58,13 @@ const MAX_CAP_CENTS = 10000000;
 const MAX_PER_DAY = 20; // requests one person may make in 24 hours
 const LIMITS = { title: 200, reason: 4000, link: 500, note: 1000 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// A request for a service the direttivo answers: pending, and past the
+// mentor when it had to go to one (resource_access, alias a).
+const PAST_MENTOR = "status = 'pending' and (match_id is null or mentor_at is not null)";
 const SERVICE_LIMITS = { name: 80, description: 500, how: 2000 };
 const ID = /^[0-9a-f-]{36}$/i;
+// A project is known by its lead mentor's person key (crm/crypto.personKey).
+const PROJECT_KEY = /^[A-Za-z0-9_-]{8,64}$/;
 const OPEN = ['mentor', 'board'];
 const SETTINGS_KEY = 'resources';
 
@@ -123,9 +131,11 @@ function decision(by, at, note) {
   return at ? { name: by, at, note: note || '' } : null;
 }
 
-function shapeRequest(r, can = {}) {
+function shapeRequest(r, can = {}, people = null) {
   return {
     id: r.id,
+    // Which of the project's mentees asked.
+    by: people ? nameOf(people, 'mentee', r.requester_key) : '',
     title: r.title,
     category: r.category,
     amount: r.amount_cents,
@@ -148,18 +158,22 @@ function nameOf(people, kind, key) {
 }
 
 /** A project as both pages show it, `requests` already shaped. */
-function shapeProject(match, people, requestsRaw, requests, extra = {}) {
-  const cap = match.cap_cents == null ? DEFAULT_CAP_CENTS : match.cap_cents;
-  const lead = people.get(`mentor:${match.mentor_key}`);
-  const mentee = nameOf(people, 'mentee', match.mentee_key);
-  const mentors = [match.mentor_key, ...(match.co_mentors || [])].map((k) =>
+function shapeProject(project, people, requestsRaw, requests, extra = {}) {
+  const cap = project.cap_cents == null ? DEFAULT_CAP_CENTS : project.cap_cents;
+  // Its pairs now; when all have ended, the last it had.
+  const live = project.matches.filter((m) => m.status === 'active');
+  const shown = live.length ? live : project.matches;
+  const unique = (list) => [...new Set(list)];
+  const mentees = unique(shown.map((m) => m.mentee_key)).map((k) => nameOf(people, 'mentee', k));
+  const mentors = unique([project.key, ...shown.flatMap((m) => m.co_mentors || [])]).map((k) =>
     nameOf(people, 'mentor', k)
   );
+  const lead = people.get(`mentor:${project.key}`);
   return {
-    id: match.id,
-    title: (lead && lead.project) || `${mentee} · ${mentors[0]}`,
-    active: match.status === 'active',
-    mentee,
+    id: project.key,
+    title: (lead && lead.project) || `Project of ${mentors[0]}`,
+    active: live.length > 0,
+    mentees,
     mentors,
     totals: totals(requestsRaw, cap),
     requests,
@@ -167,15 +181,54 @@ function shapeProject(match, people, requestsRaw, requests, extra = {}) {
   };
 }
 
-async function requestsOf(matchIds) {
-  if (!matchIds.length) return [];
+/** The requests of these projects, newest first. */
+async function requestsOf(projectKeys) {
+  if (!projectKeys.length) return [];
   const { rows } = await db.query(
     `select r.*, u.discord_id as requester_discord from resource_requests r
      join resource_users u on u.id = r.requested_by
-     where r.match_id = any($1::uuid[]) order by r.created_at desc`,
-    [matchIds]
+     where r.project_key = any($1::text[]) order by r.created_at desc`,
+    [projectKeys]
   );
   return rows;
+}
+
+/** The caps the direttivo set, by project. */
+async function capsOf(projectKeys) {
+  if (!projectKeys.length) return new Map();
+  const { rows } = await db.query(
+    'select project_key, cap_cents from resource_caps where project_key = any($1::text[])',
+    [projectKeys]
+  );
+  return new Map(rows.map((r) => [r.project_key, r.cap_cents]));
+}
+
+/**
+ * Pairs of the projects track, made into projects: those with the same lead
+ * mentor are one project, its mentees sharing the budget. In the pairs' order.
+ */
+async function groupProjects(matches) {
+  const byKey = new Map();
+  for (const m of matches) {
+    if (m.track !== 'projects') continue;
+    if (!byKey.has(m.mentor_key)) byKey.set(m.mentor_key, { key: m.mentor_key, matches: [] });
+    byKey.get(m.mentor_key).matches.push(m);
+  }
+  const caps = await capsOf([...byKey.keys()]);
+  return [...byKey.values()].map((p) => ({
+    ...p,
+    cap_cents: caps.has(p.key) ? caps.get(p.key) : null,
+  }));
+}
+
+/** Everyone a page names: the projects' people and who asked. */
+function peopleKeys(projects, requestsRaw = []) {
+  return [
+    ...projects.flatMap((p) =>
+      p.matches.flatMap((m) => [m.mentee_key, m.mentor_key, ...(m.co_mentors || [])])
+    ),
+    ...requestsRaw.map((r) => r.requester_key),
+  ];
 }
 
 // ── Who someone of /mentee/ is ───────────────────────────────────────────────
@@ -200,47 +253,66 @@ async function keysOf(mentee) {
 }
 
 /**
- * Their active projects, each with how they take part: asMentee (with the
- * Mentee role, the project's mentee) and asMentor (with the Mentor role, one
- * of its mentors).
+ * Their active pairs, on any track, each with how they take part: asMentee
+ * (with the Mentee role, its mentee) and asMentor (with the Mentor role, one
+ * of its mentors). Then the projects these make, each with every active pair
+ * of it, theirs or not, and asMentee / asMentor the same way.
  */
 async function projectsOf(mentee) {
   const keys = await keysOf(mentee);
-  if (!keys.length) return { keys, projects: [] };
+  if (!keys.length) return { keys, matches: [], projects: [] };
+  const isMentor = (m) => [m.mentor_key, ...(m.co_mentors || [])].some((k) => keys.includes(k));
+  const sides = (m) => ({
+    asMentee: mentee.sides.mentee && keys.includes(m.mentee_key),
+    asMentor: mentee.sides.mentor && isMentor(m),
+  });
   const { rows } = await db.query(
-    `select m.*, p.cap_cents from crm_matches m
-     left join resource_projects p on p.match_id = m.id
-     where m.status = 'active'
-       and (m.mentee_key = any($1::text[]) or m.mentor_key = any($1::text[])
-            or m.co_mentors && $1::text[])
-     order by m.created_at`,
+    `select * from crm_matches
+     where status = 'active'
+       and (mentee_key = any($1::text[]) or mentor_key = any($1::text[])
+            or co_mentors && $1::text[])
+     order by created_at`,
     [keys]
   );
-  const projects = rows
-    .map((m) => ({
-      ...m,
-      asMentee: mentee.sides.mentee && keys.includes(m.mentee_key),
-      asMentor:
-        mentee.sides.mentor &&
-        [m.mentor_key, ...(m.co_mentors || [])].some((k) => keys.includes(k)),
-    }))
-    .filter((m) => m.asMentee || m.asMentor);
-  return { keys, projects };
+  const matches = rows.map((m) => ({ ...m, ...sides(m) })).filter((m) => m.asMentee || m.asMentor);
+  const leads = [
+    ...new Set(matches.filter((m) => m.track === 'projects').map((m) => m.mentor_key)),
+  ];
+  if (!leads.length) return { keys, matches, projects: [] };
+  const { rows: all } = await db.query(
+    `select * from crm_matches
+     where status = 'active' and track = 'projects' and mentor_key = any($1::text[])
+     order by created_at`,
+    [leads]
+  );
+  const projects = (await groupProjects(all))
+    .map((p) => {
+      const mine = p.matches.map(sides);
+      return {
+        ...p,
+        asMentee: mine.some((s) => s.asMentee),
+        asMentor: mine.some((s) => s.asMentor),
+      };
+    })
+    .filter((p) => p.asMentee || p.asMentor);
+  return { keys, matches, projects };
 }
 
-function peopleKeys(matches) {
-  return matches.flatMap((m) => [m.mentee_key, m.mentor_key, ...(m.co_mentors || [])]);
+function checkProject(key) {
+  if (!PROJECT_KEY.test(String(key || ''))) throw new HttpError(400, 'Which project?');
+  return String(key);
 }
 
 // ── /mentee/ ─────────────────────────────────────────────────────────────────
 
 /** Everything /mentee/ shows the person signed in. */
 async function menteeView(mentee) {
-  const { keys, projects } = await projectsOf(mentee);
-  const [people, raw, services] = await Promise.all([
-    mentorship.peopleOf(peopleKeys(projects)),
-    requestsOf(projects.map((p) => p.id)),
-    servicesFor(mentee),
+  const { keys, matches, projects } = await projectsOf(mentee);
+  const raw = await requestsOf(projects.map((p) => p.key));
+  const [people, services, accessToDecide] = await Promise.all([
+    mentorship.peopleOf(peopleKeys(projects, raw)),
+    servicesFor(mentee, matches),
+    accessForMentor(mentee, matches),
   ]);
   return {
     me: {
@@ -252,28 +324,37 @@ async function menteeView(mentee) {
     },
     categories: CATEGORIES,
     services,
-    projects: projects.map((m) => {
-      const mine = raw.filter((r) => r.match_id === m.id);
+    // Paired on the board, if on no project (career orientation).
+    paired: matches.length > 0,
+    accessToDecide,
+    projects: projects.map((p) => {
+      const mine = raw.filter((r) => r.project_key === p.key);
       const requests = mine.map((r) =>
-        shapeRequest(r, {
-          decide: m.asMentor && r.status === 'mentor' && !keys.includes(r.requester_key),
-          withdraw: r.requested_by === mentee.id && OPEN.includes(r.status),
-        })
+        shapeRequest(
+          r,
+          {
+            decide: p.asMentor && r.status === 'mentor' && !keys.includes(r.requester_key),
+            withdraw: r.requested_by === mentee.id && OPEN.includes(r.status),
+          },
+          people
+        )
       );
-      return shapeProject(m, people, mine, requests, {
-        role: m.asMentee ? 'mentee' : 'mentor',
-        canRequest: m.asMentee,
+      return shapeProject(p, people, mine, requests, {
+        role: p.asMentee ? 'mentee' : 'mentor',
+        canRequest: p.asMentee,
       });
     }),
   };
 }
 
-/** A new request, by the project's mentee. */
+/** A new request, by one of the project's mentees. */
 async function createRequest(mentee, body = {}) {
-  const matchId = checkId(body.matchId, 'project');
-  const { projects } = await projectsOf(mentee);
-  const project = projects.find((p) => p.id === matchId);
+  const projectKey = checkProject(body.project);
+  const { keys, projects } = await projectsOf(mentee);
+  const project = projects.find((p) => p.key === projectKey);
   if (!project || !project.asMentee) throw new HttpError(403, 'This is not your project');
+  // Their own pair in it: who asked, for the record.
+  const pair = project.matches.find((m) => keys.includes(m.mentee_key));
   const title = text(body.title, 'What you need', LIMITS.title, true);
   const category = String(body.category || '');
   if (!CATEGORY_KEYS.includes(category)) throw new HttpError(400, 'Pick a kind of expense');
@@ -291,12 +372,13 @@ async function createRequest(mentee, body = {}) {
   }
   const { rows } = await db.query(
     `insert into resource_requests
-       (match_id, requested_by, requester_key, title, category, amount_cents, reason, link)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-    [matchId, mentee.id, project.mentee_key, title, category, amount, reason, link]
+       (match_id, project_key, requested_by, requester_key, title, category, amount_cents,
+        reason, link)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [pair.id, projectKey, mentee.id, pair.mentee_key, title, category, amount, reason, link]
   );
   await audit.record(actorOf(mentee), 'resources-request', rows[0].id, {
-    project: matchId,
+    project: projectKey,
     category,
     amountCents: amount,
   });
@@ -325,14 +407,14 @@ async function mentorDecide(mentee, id, body = {}) {
   const approve = body.approve === true;
   const note = text(body.note, 'Note', LIMITS.note, false);
   const { keys, projects } = await projectsOf(mentee);
-  const mentorOf = new Set(projects.filter((p) => p.asMentor).map((p) => p.id));
+  const mentorOf = new Set(projects.filter((p) => p.asMentor).map((p) => p.key));
 
   const outcome = await db.transaction(async (tx) => {
     const { rows } = await tx.query('select * from resource_requests where id = $1 for update', [
       id,
     ]);
     const r = rows[0];
-    if (!r || !mentorOf.has(r.match_id)) throw new HttpError(404, 'No such request');
+    if (!r || !mentorOf.has(r.project_key)) throw new HttpError(404, 'No such request');
     if (keys.includes(r.requester_key)) {
       throw new HttpError(403, 'You cannot decide on your own request');
     }
@@ -341,17 +423,20 @@ async function mentorDecide(mentee, id, body = {}) {
     if (approve) {
       // The project's row first, then its sums: approvals of the same project
       // wait for each other here.
-      await tx.query('select id from crm_matches where id = $1 for update', [r.match_id]);
-      const { rows: sums } = await tx.query(
-        `select coalesce(sum(amount_cents), 0)::int as committed from resource_requests
-         where match_id = $1 and status in ('board', 'approved', 'paid')`,
-        [r.match_id]
+      await tx.query(
+        'insert into resource_caps (project_key) values ($1) on conflict (project_key) do nothing',
+        [r.project_key]
       );
       const { rows: caps } = await tx.query(
-        'select cap_cents from resource_projects where match_id = $1',
-        [r.match_id]
+        'select cap_cents from resource_caps where project_key = $1 for update',
+        [r.project_key]
       );
-      const cap = caps.length ? caps[0].cap_cents : DEFAULT_CAP_CENTS;
+      const { rows: sums } = await tx.query(
+        `select coalesce(sum(amount_cents), 0)::int as committed from resource_requests
+         where project_key = $1 and status in ('board', 'approved', 'paid')`,
+        [r.project_key]
+      );
+      const cap = caps[0].cap_cents == null ? DEFAULT_CAP_CENTS : caps[0].cap_cents;
       const over = sums[0].committed + r.amount_cents > cap;
       status = BOARD_CATEGORIES.includes(r.category) || over ? 'board' : 'approved';
     }
@@ -360,7 +445,7 @@ async function mentorDecide(mentee, id, body = {}) {
          mentor_at = now(), mentor_note = $5, updated_at = now() where id = $1`,
       [id, status, mentee.id, mentee.name, note || null]
     );
-    return { status, project: r.match_id };
+    return { status, project: r.project_key };
   });
   await audit.record(actorOf(mentee), 'resources-decide', id, {
     by: 'mentor',
@@ -376,26 +461,27 @@ async function mentorDecide(mentee, id, body = {}) {
 async function boardView(user) {
   await access.authorize(user, 'resources_admin');
   const { rows: matches } = await db.query(
-    `select m.*, p.cap_cents from crm_matches m
-     left join resource_projects p on p.match_id = m.id
-     where m.status = 'active'
-        or exists (select 1 from resource_requests r where r.match_id = m.id)
+    `select m.* from crm_matches m
+     where m.track = 'projects'
+       and (m.status = 'active'
+            or exists (select 1 from resource_requests r where r.project_key = m.mentor_key))
      order by m.created_at`
   );
-  const [people, raw, conf, services, accessQueue] = await Promise.all([
-    mentorship.peopleOf(peopleKeys(matches)),
-    requestsOf(matches.map((m) => m.id)),
+  const groups = await groupProjects(matches);
+  const raw = await requestsOf(groups.map((p) => p.key));
+  const [people, conf, services, accessQueue] = await Promise.all([
+    mentorship.peopleOf(peopleKeys(groups, raw)),
     settings(),
     allServices(),
     accessRequests(),
   ]);
-  const projects = matches.map((m) => {
-    const mine = raw.filter((r) => r.match_id === m.id);
+  const projects = groups.map((p) => {
+    const mine = raw.filter((r) => r.project_key === p.key);
     return shapeProject(
-      m,
+      p,
       people,
       mine,
-      mine.map((r) => shapeRequest(r))
+      mine.map((r) => shapeRequest(r, {}, people))
     );
   });
   const sum = (statuses) =>
@@ -455,7 +541,7 @@ async function boardDecide(user, id, body = {}) {
          board_at = now(), board_note = $5, updated_at = now() where id = $1`,
       [id, status, user.id, user.name, note || null]
     );
-    return { status, project: r.match_id };
+    return { status, project: r.project_key };
   });
   await audit.record(user, 'resources-decide', id, {
     by: 'board',
@@ -472,33 +558,36 @@ async function markPaid(user, id) {
   const { rows } = await db.query(
     `update resource_requests set status = 'paid', paid_by = $2, paid_name = $3,
        paid_at = now(), updated_at = now()
-     where id = $1 and status = 'approved' returning match_id, amount_cents`,
+     where id = $1 and status = 'approved' returning project_key, amount_cents`,
     [id, user.id, user.name]
   );
   if (!rows.length) throw new HttpError(409, 'Only an approved request can be marked as paid');
   await audit.record(user, 'resources-paid', id, {
-    project: rows[0].match_id,
+    project: rows[0].project_key,
     amountCents: rows[0].amount_cents,
   });
   return boardView(user);
 }
 
 /** A project's cap, in dollars. */
-async function setCap(user, matchId, body = {}) {
+async function setCap(user, projectKey, body = {}) {
   await access.authorize(user, 'resources_admin', { fresh: true });
-  checkId(matchId, 'project');
+  checkProject(projectKey);
   const cap = cents(body.cap, 'Cap', MAX_CAP_CENTS, { zero: true });
-  const { rows } = await db.query('select 1 from crm_matches where id = $1', [matchId]);
+  const { rows } = await db.query(
+    `select 1 from crm_matches where mentor_key = $1 and track = 'projects' limit 1`,
+    [projectKey]
+  );
   if (!rows.length) throw new HttpError(404, 'No such project');
   await db.query(
-    `insert into resource_projects (match_id, cap_cents, updated_by, updated_by_name)
+    `insert into resource_caps (project_key, cap_cents, updated_by, updated_by_name)
      values ($1, $2, $3, $4)
-     on conflict (match_id) do update set cap_cents = excluded.cap_cents,
+     on conflict (project_key) do update set cap_cents = excluded.cap_cents,
        updated_by = excluded.updated_by, updated_by_name = excluded.updated_by_name,
        updated_at = now()`,
-    [matchId, cap, user.id, user.name]
+    [projectKey, cap, user.id, user.name]
   );
-  await audit.record(user, 'resources-cap', matchId, { capCents: cap });
+  await audit.record(user, 'resources-cap', projectKey, { capCents: cap });
   return boardView(user);
 }
 
@@ -515,34 +604,43 @@ async function setTotal(user, body = {}) {
   return boardView(user);
 }
 
-/** "See as the mentee": one project as /mentee/ shows it, read-only. */
-async function preview(user, matchId, side) {
-  const role = side === 'mentor' ? 'mentor' : 'mentee';
-  await access.authorize(user, 'resources_admin');
-  checkId(matchId, 'project');
+/** A project of the board, its pairs active or, when none is, all it had. */
+async function boardProject(projectKey) {
+  checkProject(projectKey);
   const { rows } = await db.query(
-    `select m.*, p.cap_cents from crm_matches m
-     left join resource_projects p on p.match_id = m.id where m.id = $1`,
-    [matchId]
+    `select * from crm_matches where mentor_key = $1 and track = 'projects'
+     order by created_at`,
+    [projectKey]
   );
   if (!rows.length) throw new HttpError(404, 'No such project');
-  const [people, raw, services] = await Promise.all([
-    mentorship.peopleOf(peopleKeys(rows)),
-    requestsOf([matchId]),
+  return (await groupProjects(rows))[0];
+}
+
+/** "See as the mentee": one project as /mentee/ shows it, read-only. */
+async function preview(user, projectKey, side) {
+  const role = side === 'mentor' ? 'mentor' : 'mentee';
+  await access.authorize(user, 'resources_admin');
+  const project = await boardProject(projectKey);
+  const raw = await requestsOf([project.key]);
+  const [people, services] = await Promise.all([
+    mentorship.peopleOf(peopleKeys([project], raw)),
     allServices(),
   ]);
-  await audit.record(user, 'resources-view', matchId, null);
+  await audit.record(user, 'resources-view', project.key, null);
   return {
     preview: true,
     categories: CATEGORIES,
     // As /mentee/ shows them: the visible ones, nobody's request on them.
-    services: services.filter((sv) => !sv.hidden).map((sv) => ({ ...sv, mine: null })),
+    services: services
+      .filter((sv) => !sv.hidden && (role === 'mentee' || !sv.menteesOnly))
+      .map((sv) => ({ ...sv, mine: null })),
+    accessToDecide: [],
     projects: [
       shapeProject(
-        rows[0],
+        project,
         people,
         raw,
-        raw.map((r) => shapeRequest(r)),
+        raw.map((r) => shapeRequest(r, {}, people)),
         { role, canRequest: false }
       ),
     ],
@@ -550,21 +648,20 @@ async function preview(user, matchId, side) {
 }
 
 /**
- * On dev only: signs this direttivo member in on /mentee/ as the mentee or the
- * (lead) mentor of a project, to try the page for real. The row of
- * resource_users to sign in (mentee-auth.startTest).
+ * On dev only: signs this direttivo member in on /mentee/ as a mentee (the
+ * first) or the lead mentor of a project, to try the page for real. The row
+ * of resource_users to sign in (mentee-auth.startTest).
  */
-async function startTest(user, matchId, side) {
+async function startTest(user, projectKey, side) {
   await access.authorize(user, 'resources_admin');
   if (!menteeAuth.testingAllowed()) throw new HttpError(404, 'Not found');
-  checkId(matchId, 'project');
   if (side !== 'mentee' && side !== 'mentor') throw new HttpError(400, 'Choose mentee or mentor');
-  const { rows } = await db.query('select * from crm_matches where id = $1', [matchId]);
-  if (!rows.length) throw new HttpError(404, 'No such project');
-  const key = side === 'mentor' ? rows[0].mentor_key : rows[0].mentee_key;
+  const project = await boardProject(projectKey);
+  const pair = project.matches.find((m) => m.status === 'active') || project.matches[0];
+  const key = side === 'mentor' ? project.key : pair.mentee_key;
   const people = await mentorship.peopleOf([key]);
   const label = nameOf(people, side, key);
-  await audit.record(user, 'resources-test', matchId, { side });
+  await audit.record(user, 'resources-test', project.key, { side });
   return menteeAuth.startTest(user, key, side, label);
 }
 
@@ -580,7 +677,7 @@ async function exportCsv(user) {
   const view = await boardView(user);
   const head = [
     'Project',
-    'Mentee',
+    'Asked by',
     'Request',
     'Kind',
     'Amount (USD)',
@@ -598,7 +695,7 @@ async function exportCsv(user) {
     p.requests.forEach((r) =>
       lines.push([
         p.title,
-        p.mentee,
+        r.by,
         r.title,
         label.get(r.category) || r.category,
         (r.amount / 100).toFixed(2),
@@ -629,6 +726,7 @@ function shapeService(s) {
     link: s.link,
     access: s.access,
     askEmail: s.ask_email,
+    menteesOnly: s.mentees_only,
     hidden: s.hidden,
     position: s.position,
   };
@@ -641,38 +739,81 @@ async function allServices() {
   return rows.map(shapeService);
 }
 
-/** The visible services, each with this person's latest request for it. */
-async function servicesFor(mentee) {
+/**
+ * The visible services, each with this person's latest request for it. A
+ * service for mentees only is shown only to the mentee of a pair.
+ */
+async function servicesFor(mentee, matches) {
   const { rows } = await db.query(
-    `select s.*, a.status as my_status, a.created_at as my_at, a.decided_note as my_note
+    `select s.*, a.status as my_status, a.created_at as my_at, a.decided_note as my_note,
+       a.decided_name as my_by, a.match_id as my_match, a.mentor_at as my_mentor_at
      from resource_services s
      left join lateral (
-       select status, created_at, decided_note from resource_access
+       select status, created_at, decided_note, decided_name, match_id, mentor_at
+       from resource_access
        where service_id = s.id and requested_by = $1 order by created_at desc limit 1
      ) a on true
      where not s.hidden order by s.position, s.name`,
     [mentee.id]
   );
-  return rows.map((s) => ({
-    ...shapeService(s),
-    mine: s.my_status ? { status: s.my_status, at: s.my_at, note: s.my_note || '' } : null,
+  const asMentee = matches.some((m) => m.asMentee);
+  return rows
+    .filter((s) => asMentee || !s.mentees_only)
+    .map((s) => ({
+      ...shapeService(s),
+      mine: s.my_status
+        ? {
+            // pending, at the mentor while no mentor has approved it
+            status:
+              s.my_status === 'pending' && s.my_match && !s.my_mentor_at ? 'mentor' : s.my_status,
+            at: s.my_at,
+            note: s.my_note || '',
+            by: s.my_by || '',
+          }
+        : null,
+    }));
+}
+
+/** The requests for a service waiting for this mentor, from their mentees. */
+async function accessForMentor(mentee, matches) {
+  const ids = matches.filter((m) => m.asMentor).map((m) => m.id);
+  if (!ids.length) return [];
+  const { rows } = await db.query(
+    `select a.id, a.match_id, a.note, a.created_at, s.name as service, u.name as who
+     from resource_access a
+     join resource_services s on s.id = a.service_id
+     join resource_users u on u.id = a.requested_by
+     where a.status = 'pending' and a.mentor_at is null and a.match_id = any($1::uuid[])
+       and a.requested_by <> $2
+     order by a.created_at`,
+    [ids, mentee.id]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    matchId: r.match_id,
+    service: r.service,
+    who: r.who,
+    note: r.note,
+    createdAt: r.created_at,
   }));
 }
 
 /** The direttivo's queue: who asked for which service, newest last. */
 async function accessRequests() {
   const { rows } = await db.query(
-    `select a.id, a.note, a.email, a.status, a.created_at, s.name as service, u.name as who
+    `select a.id, a.note, a.email, a.status, a.created_at, a.mentor_name,
+       s.name as service, u.name as who
      from resource_access a
      join resource_services s on s.id = a.service_id
      join resource_users u on u.id = a.requested_by
-     where a.status = 'pending' order by a.created_at`
+     where ${PAST_MENTOR} order by a.created_at`
   );
   return rows.map((r) => ({
     id: r.id,
     service: r.service,
     who: r.who,
     email: r.email,
+    mentor: r.mentor_name || null,
     note: r.note,
     createdAt: r.created_at,
   }));
@@ -683,10 +824,18 @@ async function requestAccess(mentee, body = {}) {
   const serviceId = checkId(body.serviceId, 'service');
   const note = text(body.note, 'Note', LIMITS.note, false);
   const { rows } = await db.query(
-    'select id, ask_email from resource_services where id = $1 and access and not hidden',
+    'select id, ask_email, mentees_only from resource_services where id = $1 and access and not hidden',
     [serviceId]
   );
   if (!rows.length) throw new HttpError(404, 'No such service');
+  // For mentees only: asked as the mentee of a pair, whose mentor answers.
+  let matchId = null;
+  if (rows[0].mentees_only) {
+    const { matches } = await projectsOf(mentee);
+    const mine = matches.find((m) => m.asMentee);
+    if (!mine) throw new HttpError(403, 'This is for mentees paired with a mentor');
+    matchId = mine.id;
+  }
   let email = null;
   if (rows[0].ask_email) {
     email = text(body.email, 'Email', 254, true).toLowerCase();
@@ -694,16 +843,55 @@ async function requestAccess(mentee, body = {}) {
   }
   try {
     await db.query(
-      'insert into resource_access (service_id, requested_by, note, email) values ($1, $2, $3, $4)',
-      [serviceId, mentee.id, note, email]
+      `insert into resource_access (service_id, requested_by, note, email, match_id)
+       values ($1, $2, $3, $4, $5)`,
+      [serviceId, mentee.id, note, email, matchId]
     );
   } catch (err) {
     if (err && (err.code === '23505' || /unique/i.test(err.message || ''))) {
-      throw new HttpError(409, 'You have already asked: the direttivo will get back to you');
+      throw new HttpError(409, 'You have already asked: you will get an answer');
     }
     throw err;
   }
-  await audit.record(actorOf(mentee), 'resources-access', serviceId, { asked: true });
+  await audit.record(actorOf(mentee), 'resources-access', serviceId, {
+    asked: true,
+    project: matchId,
+  });
+  return menteeView(mentee);
+}
+
+/**
+ * A mentor's answer to their mentee's request for a service: approved, it
+ * reaches the direttivo; declined, it is declined.
+ */
+async function mentorAccess(mentee, id, body = {}) {
+  checkId(id);
+  const approve = body.approve === true;
+  const note = text(body.note, 'Note', LIMITS.note, false);
+  const { matches } = await projectsOf(mentee);
+  const ids = matches.filter((m) => m.asMentor).map((m) => m.id);
+  if (!ids.length) throw new HttpError(403, 'This is not your mentee');
+  const { rows } = approve
+    ? await db.query(
+        `update resource_access set mentor_by = $3, mentor_name = $4, mentor_at = now()
+         where id = $1 and status = 'pending' and mentor_at is null
+           and match_id = any($2::uuid[]) and requested_by <> $3
+         returning id, service_id`,
+        [id, ids, mentee.id, mentee.name]
+      )
+    : await db.query(
+        `update resource_access set status = 'declined', mentor_by = $3, mentor_name = $4,
+           mentor_at = now(), decided_name = $4, decided_at = now(), decided_note = $5
+         where id = $1 and status = 'pending' and mentor_at is null
+           and match_id = any($2::uuid[]) and requested_by <> $3
+         returning id, service_id`,
+        [id, ids, mentee.id, mentee.name, note || null]
+      );
+  if (!rows.length) throw new HttpError(409, 'Someone has already answered this');
+  await audit.record(actorOf(mentee), 'resources-access', id, {
+    service: rows[0].service_id,
+    result: approve ? 'mentor-approved' : 'declined',
+  });
   return menteeView(mentee);
 }
 
@@ -716,7 +904,7 @@ async function decideAccess(user, id, body = {}) {
   const { rows } = await db.query(
     `update resource_access set status = $2, decided_by = $3, decided_name = $4,
        decided_at = now(), decided_note = $5
-     where id = $1 and status = 'pending' returning service_id`,
+     where id = $1 and ${PAST_MENTOR} returning service_id`,
     [id, done ? 'done' : 'declined', user.id, user.name, note || null]
   );
   if (!rows.length) throw new HttpError(409, 'Someone has already answered this');
@@ -736,6 +924,7 @@ async function saveService(user, body = {}) {
   const link = cleanLink(body.link);
   const accessible = body.access === true;
   const askEmail = accessible && body.askEmail === true;
+  const menteesOnly = body.menteesOnly === true;
   const hidden = body.hidden === true;
   const position = Number.isInteger(body.position) ? Math.max(0, Math.min(body.position, 999)) : 0;
   let id = body.id;
@@ -744,17 +933,43 @@ async function saveService(user, body = {}) {
     const { rows } = await db.query(
       `update resource_services set name = $2, description = $3, how = $4, link = $5,
          access = $6, hidden = $7, position = $8, updated_by = $9, updated_by_name = $10,
-         ask_email = $11, updated_at = now()
+         ask_email = $11, mentees_only = $12, updated_at = now()
        where id = $1 returning id`,
-      [id, name, description, how, link, accessible, hidden, position, user.id, user.name, askEmail]
+      [
+        id,
+        name,
+        description,
+        how,
+        link,
+        accessible,
+        hidden,
+        position,
+        user.id,
+        user.name,
+        askEmail,
+        menteesOnly,
+      ]
     );
     if (!rows.length) throw new HttpError(404, 'No such service');
   } else {
     const { rows } = await db.query(
       `insert into resource_services
-         (name, description, how, link, access, hidden, position, updated_by, updated_by_name, ask_email)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-      [name, description, how, link, accessible, hidden, position, user.id, user.name, askEmail]
+         (name, description, how, link, access, hidden, position, updated_by, updated_by_name,
+          ask_email, mentees_only)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
+      [
+        name,
+        description,
+        how,
+        link,
+        accessible,
+        hidden,
+        position,
+        user.id,
+        user.name,
+        askEmail,
+        menteesOnly,
+      ]
     );
     id = rows[0].id;
   }
@@ -766,7 +981,7 @@ async function saveService(user, body = {}) {
 async function boardTodo() {
   const { rows } = await db.query(
     `select (select count(*) from resource_requests where status in ('board', 'approved'))
-          + (select count(*) from resource_access where status = 'pending') as n`
+          + (select count(*) from resource_access a where ${PAST_MENTOR}) as n`
   );
   return Number(rows[0].n);
 }
@@ -788,6 +1003,7 @@ module.exports = {
   startTest,
   exportCsv,
   requestAccess,
+  mentorAccess,
   decideAccess,
   saveService,
   boardTodo,
