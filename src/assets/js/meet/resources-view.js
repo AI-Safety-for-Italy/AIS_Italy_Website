@@ -207,7 +207,7 @@
         h(
           'div',
           { class: 'rs-muted' },
-          kind + ' · ' + day(r.createdAt),
+          (r.by ? r.by + ' · ' : '') + kind + ' · ' + day(r.createdAt),
           r.needsBoard ? ' · needs the direttivo too' : ''
         ),
         r.reason ? h('p', { class: 'rs-reason' }, r.reason) : null,
@@ -308,7 +308,7 @@
       }
       busy(send, function () {
         return onSend({
-          matchId: project.id,
+          project: project.id,
           title: title.value,
           category: kind.value,
           amount: amount.value,
@@ -326,10 +326,10 @@
    */
   function project(p, opts) {
     var act = opts.readOnly ? null : opts.act;
-    var who =
-      p.role === 'mentor'
-        ? 'Mentee: ' + p.mentee + ' · Mentors: ' + p.mentors.join(', ')
-        : 'Mentor' + (p.mentors.length > 1 ? 's' : '') + ': ' + p.mentors.join(', ');
+    var plural = function (word, list) {
+      return word + (list.length > 1 ? 's' : '') + ': ' + list.join(', ');
+    };
+    var who = plural('Mentee', p.mentees) + ' · ' + plural('Mentor', p.mentors);
     var list = p.requests.length
       ? h(
           'ul',
@@ -341,7 +341,7 @@
       : h(
           'p',
           { class: 'rs-muted' },
-          p.role === 'mentor' ? 'No requests yet.' : 'You have not asked for anything yet.'
+          p.mentees.length > 1 ? 'Nobody has asked for anything yet.' : 'No requests yet.'
         );
     var waiting = p.requests.filter(function (r) {
       return r.canDecide;
@@ -381,6 +381,8 @@
               ? waiting
                 ? 'To approve · ' + waiting
                 : 'Requests'
+              : p.mentees.length > 1
+              ? 'The project’s requests'
               : 'Your requests'
           ),
           list
@@ -390,13 +392,14 @@
   }
 
   var ACCESS = {
+    mentor: 'Asked: waiting for your mentor',
     pending: 'Asked: waiting for the direttivo',
     done: 'Access given',
     declined: 'Not given',
   };
 
   /**
-   * The services every mentee and mentor may use (Zoom, Claude…), as cards.
+   * The services of the association (Zoom, Claude…), as cards.
    * `onAccess(serviceId)` returns a promise; without it, read-only.
    */
   function services(list, onAccess, emailHint) {
@@ -411,7 +414,7 @@
         h(
           'p',
           { class: 'panel-note' },
-          'Offered to every mentee and mentor, outside your project’s budget. Compute and other research costs: ask below, with your mentor.'
+          'Offered by the association, outside your project’s budget. Compute and other research costs: ask below, with your mentor.'
         )
       ),
       h(
@@ -446,13 +449,15 @@
                         ? 'is-ok'
                         : mine.status === 'declined'
                         ? 'is-no'
+                        : mine.status === 'mentor'
+                        ? 'is-wait'
                         : 'is-board'),
                   },
                   ACCESS[mine.status] || mine.status
                 )
               );
             }
-            if ((!mine || mine.status !== 'pending') && onAccess) {
+            if ((!mine || ['pending', 'mentor'].indexOf(mine.status) < 0) && onAccess) {
               var ask = h(
                 'button',
                 { type: 'button', class: 'btn btn-primary btn-sm' },
@@ -517,9 +522,64 @@
             s.description ? h('p', { class: 'rs-service-text' }, s.description) : null,
             s.how ? h('p', { class: 'rs-service-how' }, s.how) : null,
             s.mine && s.mine.note
-              ? h('p', { class: 'rs-said' }, 'Direttivo: “' + s.mine.note + '”')
+              ? h('p', { class: 'rs-said' }, (s.mine.by || 'Direttivo') + ': “' + s.mine.note + '”')
               : null,
             foot.childNodes.length ? foot : null
+          );
+        })
+      )
+    );
+  }
+
+  /**
+   * For a mentor: their mentees' requests for a service (Claude), to approve
+   * before the direttivo. `onDecide(id, approve, note)` returns a promise.
+   */
+  function accessToDecide(list, onDecide) {
+    if (!list || !list.length) return null;
+    return h(
+      'section',
+      { class: 'panel rs-services' },
+      h(
+        'div',
+        { class: 'panel-head' },
+        h('h2', null, 'Tools your mentees asked for · ' + list.length),
+        h(
+          'p',
+          { class: 'panel-note' },
+          'Approved, the request goes on to the direttivo, who gives the access.'
+        )
+      ),
+      h(
+        'ul',
+        { class: 'rs-requests' },
+        list.map(function (a) {
+          var ok = h('button', { type: 'button', class: 'btn btn-primary btn-sm' }, 'Approve');
+          ok.addEventListener('click', function () {
+            busy(ok, function () {
+              return onDecide(a.id, true, '');
+            }).catch(function () {});
+          });
+          var decline = declineForm(function (note) {
+            return onDecide(a.id, false, note);
+          });
+          var no = h('button', { type: 'button', class: 'btn btn-outline btn-sm' }, 'Decline…');
+          no.addEventListener('click', function () {
+            decline.hidden = !decline.hidden;
+            if (!decline.hidden) decline.querySelector('textarea').focus();
+          });
+          return h(
+            'li',
+            { class: 'rs-request' },
+            h(
+              'div',
+              { class: 'rs-request-main' },
+              h('div', { class: 'rs-request-title' }, a.who + ' asks for ' + a.service),
+              h('div', { class: 'rs-muted' }, day(a.createdAt)),
+              a.note ? h('p', { class: 'rs-reason' }, a.note) : null,
+              h('div', { class: 'rs-actions' }, ok, no),
+              decline
+            )
           );
         })
       )
@@ -536,5 +596,6 @@
     request: request,
     project: project,
     services: services,
+    accessToDecide: accessToDecide,
   };
 })();

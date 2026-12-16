@@ -1079,11 +1079,13 @@ create table if not exists resource_users (
 alter table resource_users add column if not exists test_key text;
 alter table resource_users add column if not exists test_side text;
 
--- A project's budget: one per pair of the mentorship board. Without a row the
--- project has the default cap (server/resources.js, DEFAULT_CAP_CENTS).
-create table if not exists resource_projects (
-  match_id uuid primary key references crm_matches(id) on delete cascade,
-  cap_cents integer not null check (cap_cents >= 0),
+-- A project's budget. A project is the pairs of the projects track with the
+-- same lead mentor (crm_matches.mentor_key, its key here), its mentees sharing
+-- it. Without a row, or a null cap, the project has the default cap
+-- (server/resources.js, DEFAULT_CAP_CENTS); a mentor's approval locks the row.
+create table if not exists resource_caps (
+  project_key text primary key,
+  cap_cents integer check (cap_cents >= 0),
   updated_by uuid,
   updated_by_name text,
   updated_at timestamptz not null default now()
@@ -1124,6 +1126,13 @@ create table if not exists resource_requests (
 );
 create index if not exists resource_requests_match on resource_requests (match_id, created_at);
 create index if not exists resource_requests_by on resource_requests (requested_by, created_at);
+-- The project it counts against (resource_caps); match_id stays the pair of
+-- the mentee who asked.
+alter table resource_requests add column if not exists project_key text;
+update resource_requests r set project_key = m.mentor_key
+  from crm_matches m where r.project_key is null and m.id = r.match_id;
+create index if not exists resource_requests_project
+  on resource_requests (project_key, created_at);
 
 -- The services the association offers every mentee and mentor (Zoom,
 -- Claude…), shown on /mentee/ and kept by the direttivo. With \`access\`, the
@@ -1156,7 +1165,7 @@ update resource_services set how = 'Write to us privately at info@ais4i.it with 
 update resource_services set how = 'Request access with the email you want it on. If you already have a Claude account on that email, you keep it: the association''s space appears beside your own, and you switch between them from the menu at the bottom left. When you accept the invitation, choose to keep both: moving your chats into our space cannot be undone. Otherwise give another email and start a new account.'
   where key = 'claude' and how = 'Request access: the direttivo adds you.';
 
--- Asking for a service: straight to the direttivo, no mentor. status: pending,
+-- Asking for a service: to the direttivo (for some, the mentor first). status: pending,
 -- done (access given), declined.
 create table if not exists resource_access (
   id uuid primary key default gen_random_uuid(),
@@ -1179,4 +1188,16 @@ alter table resource_services add column if not exists ask_email boolean not nul
 update resource_services set ask_email = true
   where key = 'claude' and not ask_email and updated_by is null;
 alter table resource_access add column if not exists email text;
+-- A service for mentees only (Claude's, unless the direttivo has saved it
+-- since): mentors do not see it, and the mentee's request goes to one of
+-- their mentors first. The request keeps the project (match_id) whose mentor
+-- answers; approved, mentor_at is set and it reaches the direttivo, declined,
+-- it is declined. Without match_id, straight to the direttivo.
+alter table resource_services add column if not exists mentees_only boolean not null default false;
+update resource_services set mentees_only = true
+  where key = 'claude' and not mentees_only and updated_by is null;
+alter table resource_access add column if not exists match_id uuid;
+alter table resource_access add column if not exists mentor_by uuid;
+alter table resource_access add column if not exists mentor_name text;
+alter table resource_access add column if not exists mentor_at timestamptz;
 `;
