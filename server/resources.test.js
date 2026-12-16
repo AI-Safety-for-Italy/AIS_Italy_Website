@@ -424,6 +424,55 @@ test('the mentee API: sign-in cookie, a request, signing out', async () => {
   assert.equal(res.statusCode, 401);
 });
 
+test('"see as the mentor" shows the mentor’s side, read-only', async () => {
+  const dora = await direttivo();
+  await ask(await gino());
+  const view = await resources.preview(dora, adaGino, 'mentor');
+  assert.equal(view.projects[0].role, 'mentor');
+  assert.equal(view.projects[0].requests[0].canDecide, false);
+});
+
+test('test sessions of the direttivo: on dev only, as that one person', async () => {
+  const dora = await direttivo();
+  const asSession = (row) =>
+    menteeAuth.requireMentee({
+      headers: {
+        cookie: `${menteeAuth.COOKIE}=${menteeAuth.makeSession(row.id, row.session_version)}`,
+      },
+    });
+  // Production (and anywhere not dev): refused.
+  process.env.VERCEL_ENV = 'production';
+  try {
+    await rejects(resources.startTest(dora, adaGino, 'mentee'), 404);
+    process.env.VERCEL_ENV = 'preview';
+    const asGino = await asSession(await resources.startTest(dora, adaGino, 'mentee'));
+    const asAda = await asSession(await resources.startTest(dora, adaGino, 'mentor'));
+    const seen = await resources.menteeView(asGino);
+    assert.equal(seen.me.test, true);
+    assert.deepEqual(
+      seen.projects.map((p) => [p.id, p.role]),
+      [[adaGino, 'mentee']]
+    );
+    await ask(asGino);
+    const mentor = await resources.menteeView(asAda);
+    assert.deepEqual(
+      mentor.projects.map((p) => [p.id, p.role]),
+      [[adaGino, 'mentor']]
+    );
+    assert.equal(requestsOf(mentor)[0].canDecide, true);
+    // Back in production, a test session made before opens nothing.
+    const row = await resources.startTest(dora, adaGino, 'mentee');
+    process.env.VERCEL_ENV = 'production';
+    await rejects(asSession(row), 401);
+    // Not for those without the key.
+    process.env.VERCEL_ENV = 'preview';
+    const nobody = await auth.upsertDiscordUser({ discordId: 'app-x', name: 'X', roles: [] });
+    await rejects(resources.startTest(nobody, adaGino, 'mentee'), 403);
+  } finally {
+    delete process.env.VERCEL_ENV;
+  }
+});
+
 test('the dev sign-in is off unless MEET_DEV_LOGIN', async () => {
   const res = await call(menteeApi, {
     method: 'POST',

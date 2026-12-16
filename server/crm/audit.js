@@ -108,6 +108,7 @@ const ACTIONS = new Set([
   // request's id.
   'resources-service',
   'resources-access',
+  'resources-test',
 ]);
 
 /**

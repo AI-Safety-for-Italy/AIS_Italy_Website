@@ -66,6 +66,34 @@ function cookie(value, maxAge) {
   return auth.cookieHeader(COOKIE, value, maxAge);
 }
 
+/**
+ * Test sessions of the direttivo: on the dev deploy (Vercel's preview) and in
+ * local development, never in production, where they are refused even when
+ * made before.
+ */
+function testingAllowed() {
+  return process.env.VERCEL_ENV === 'preview' || permissions.devLogin();
+}
+
+/**
+ * Signs someone of the direttivo (an /app/ user) in on /mentee/ as a person of
+ * the board: `key` is that person's key, `side` 'mentee' or 'mentor'. One row
+ * per direttivo member and side, taken again at each test.
+ */
+async function startTest(appUser, key, side, label) {
+  if (!testingAllowed()) throw new HttpError(404, 'Not found');
+  const { rows } = await db.query(
+    `insert into resource_users (discord_id, name, roles, roles_checked_at, last_login_at, test_key, test_side)
+     values ($1, $2, '{}', now(), now(), $3, $4)
+     on conflict (discord_id) do update set
+       name = excluded.name, test_key = excluded.test_key, test_side = excluded.test_side,
+       last_login_at = now(), session_version = resource_users.session_version + 1
+     returning *`,
+    [`test:${appUser.id}:${side}`, `${appUser.name || 'Direttivo'} (test as ${label})`, key, side]
+  );
+  return rows[0];
+}
+
 /** Which of the two roles these Discord roles hold: { mentee, mentor }. */
 function sides(roles) {
   const ids = permissions.menteeRoles();
@@ -157,6 +185,17 @@ async function requireMentee(req) {
   if (!rows.length || rows[0].session_version !== session.version) {
     throw new HttpError(401, 'Not signed in', { code: 'signin' });
   }
+  if (rows[0].test_key) {
+    if (!testingAllowed()) throw new HttpError(401, 'Not signed in', { code: 'signin' });
+    const row = rows[0];
+    return {
+      ...publicUser(row),
+      discordId: row.discord_id,
+      email: null,
+      testKey: row.test_key,
+      sides: { mentee: row.test_side === 'mentee', mentor: row.test_side === 'mentor' },
+    };
+  }
   const row = await refreshRoles(rows[0]);
   const held = sides(row.roles);
   if (!held.mentee && !held.mentor) {
@@ -178,6 +217,8 @@ module.exports = {
   sides,
   allowedRoles,
   upsert,
+  testingAllowed,
+  startTest,
   sessionCookie,
   signOutCookie,
   endSessions,

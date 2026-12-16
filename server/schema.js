@@ -1074,6 +1074,10 @@ create table if not exists resource_users (
   last_login_at timestamptz,
   created_at timestamptz not null default now()
 );
+-- A test session of the direttivo, on dev only (mentee-auth.startTest): it
+-- stands for that person of the board, as their mentee or as their mentor.
+alter table resource_users add column if not exists test_key text;
+alter table resource_users add column if not exists test_side text;
 
 -- A project's budget: one per pair of the mentorship board. Without a row the
 -- project has the default cap (server/resources.js, DEFAULT_CAP_CENTS).

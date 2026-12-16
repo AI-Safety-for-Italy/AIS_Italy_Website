@@ -150,10 +150,54 @@
         save.disabled = false;
       });
     });
-    var see = h('button', { type: 'button', class: 'btn btn-outline btn-sm' }, 'See as the mentee');
-    see.addEventListener('click', function () {
-      preview(p.id);
-    });
+    function seeAs(side, label) {
+      var b = h('button', { type: 'button', class: 'btn btn-outline btn-sm' }, label);
+      b.addEventListener('click', function () {
+        preview(p.id, side);
+      });
+      return b;
+    }
+    function testAs(side, label) {
+      var b = h('button', { type: 'button', class: 'btn btn-outline btn-sm' }, label);
+      b.addEventListener('click', function () {
+        // Opened now, while the click counts: a window opened later is blocked.
+        var tab = window.open('about:blank', '_blank');
+        b.disabled = true;
+        M.api('POST', API + '?action=test', { project: p.id, side: side }).then(
+          function () {
+            b.disabled = false;
+            if (tab) tab.location.href = '/mentee/';
+            else location.href = '/mentee/';
+          },
+          function (err) {
+            b.disabled = false;
+            if (tab) tab.close();
+            M.appError(err);
+          }
+        );
+      });
+      return b;
+    }
+    var see = h(
+      'div',
+      { class: 'rs-project-acts' },
+      h(
+        'span',
+        { class: 'rs-acts-row' },
+        'See as',
+        seeAs('mentee', 'Mentee'),
+        seeAs('mentor', 'Mentor')
+      ),
+      data.testing
+        ? h(
+            'span',
+            { class: 'rs-acts-row', title: 'Dev only: sign in on /mentee/ as this person' },
+            'Test as',
+            testAs('mentee', 'Mentee'),
+            testAs('mentor', 'Mentor')
+          )
+        : null
+    );
     var pct = Math.min(100, Math.round((used / Math.max(t.cap, 1)) * 100));
     return h(
       'li',
@@ -355,12 +399,12 @@
     );
   }
 
-  function preview(id) {
+  function preview(id, side) {
     var body = document.getElementById('rsPreviewBody');
     M.clear(body);
     body.appendChild(M.loading());
     if (!dialog.open) dialog.showModal();
-    M.api('GET', API + '?preview=' + encodeURIComponent(id)).then(
+    M.api('GET', API + '?preview=' + encodeURIComponent(id) + '&side=' + (side || 'mentee')).then(
       function (d) {
         M.clear(body);
         d.projects.forEach(function (p) {

@@ -35,6 +35,7 @@ const access = require('./access');
 const audit = require('./crm/audit');
 const crm = require('./crm/crypto');
 const mentorship = require('./crm/mentorship');
+const menteeAuth = require('./mentee-auth');
 
 const CATEGORIES = [
   { key: 'compute', label: 'Compute (GPU, cloud)', board: true },
@@ -180,6 +181,8 @@ async function requestsOf(matchIds) {
 
 /** The board's person keys of a person signed in on /mentee/. */
 async function keysOf(mentee) {
+  // A test session of the direttivo stands for that one person.
+  if (mentee.testKey) return [mentee.testKey];
   const keys = new Set();
   const { rows } = await db.query(
     `select person_key from community_members
@@ -239,7 +242,12 @@ async function menteeView(mentee) {
     servicesFor(mentee),
   ]);
   return {
-    me: { name: mentee.name, avatarUrl: mentee.avatarUrl, sides: mentee.sides },
+    me: {
+      name: mentee.name,
+      avatarUrl: mentee.avatarUrl,
+      sides: mentee.sides,
+      test: Boolean(mentee.testKey),
+    },
     categories: CATEGORIES,
     services,
     projects: projects.map((m) => {
@@ -406,6 +414,7 @@ async function boardView(user) {
       capsGiven: projects.filter((p) => p.active).reduce((n, p) => n + p.totals.cap, 0),
     },
     defaultCap: DEFAULT_CAP_CENTS,
+    testing: menteeAuth.testingAllowed(),
     projects,
     services,
     access: accessQueue,
@@ -505,7 +514,8 @@ async function setTotal(user, body = {}) {
 }
 
 /** "See as the mentee": one project as /mentee/ shows it, read-only. */
-async function preview(user, matchId) {
+async function preview(user, matchId, side) {
+  const role = side === 'mentor' ? 'mentor' : 'mentee';
   await access.authorize(user, 'resources_admin');
   checkId(matchId, 'project');
   const { rows } = await db.query(
@@ -531,10 +541,29 @@ async function preview(user, matchId) {
         people,
         raw,
         raw.map((r) => shapeRequest(r)),
-        { role: 'mentee', canRequest: false }
+        { role, canRequest: false }
       ),
     ],
   };
+}
+
+/**
+ * On dev only: signs this direttivo member in on /mentee/ as the mentee or the
+ * (lead) mentor of a project, to try the page for real. The row of
+ * resource_users to sign in (mentee-auth.startTest).
+ */
+async function startTest(user, matchId, side) {
+  await access.authorize(user, 'resources_admin');
+  if (!menteeAuth.testingAllowed()) throw new HttpError(404, 'Not found');
+  checkId(matchId, 'project');
+  if (side !== 'mentee' && side !== 'mentor') throw new HttpError(400, 'Choose mentee or mentor');
+  const { rows } = await db.query('select * from crm_matches where id = $1', [matchId]);
+  if (!rows.length) throw new HttpError(404, 'No such project');
+  const key = side === 'mentor' ? rows[0].mentor_key : rows[0].mentee_key;
+  const people = await mentorship.peopleOf([key]);
+  const label = nameOf(people, side, key);
+  await audit.record(user, 'resources-test', matchId, { side });
+  return menteeAuth.startTest(user, key, side, label);
 }
 
 function csvCell(value) {
@@ -746,6 +775,7 @@ module.exports = {
   setCap,
   setTotal,
   preview,
+  startTest,
   exportCsv,
   requestAccess,
   decideAccess,

@@ -60,11 +60,24 @@
       h(
         'span',
         { class: 'rs-who' },
-        'Signed in with Discord as ' + data.me.name + ' · ',
+        (data.me.test ? 'Test session: ' : 'Signed in with Discord as ') + data.me.name + ' · ',
         h('button', { type: 'button', class: 'rs-linklike', onclick: signOut }, 'Sign out')
       )
     );
     M.clear(view);
+    if (data.me.test) {
+      view.appendChild(
+        h(
+          'div',
+          { class: 'rs-preview-bar', role: 'note' },
+          h(
+            'p',
+            null,
+            'Test session of the direttivo, on dev: you act as this person, and what you do is saved in the dev database. Sign out to end it.'
+          )
+        )
+      );
+    }
     var tools = M.resources.services(data.services, function (id) {
       return call('access', { serviceId: id }).then(function () {
         M.toast('Asked the direttivo');
@@ -110,6 +123,12 @@
         return h('option', { value: p.id }, p.title + ' — ' + p.mentee);
       })
     );
+    var side = h(
+      'select',
+      { class: 'form-input is-compact rs-preview-pick', 'aria-label': 'As' },
+      h('option', { value: 'mentee' }, 'the mentee'),
+      h('option', { value: 'mentor' }, 'the mentor')
+    );
     var body = h('div', { class: 'rs-page' });
     view.appendChild(
       h(
@@ -118,16 +137,26 @@
         h(
           'p',
           null,
-          'You are seeing this page as a mentee would, read-only. Mentees and mentors sign in with Discord.'
+          'You are seeing this page as they would, read-only. Mentees and mentors sign in with Discord.'
         ),
-        board.projects.length ? h('label', { class: 'rs-inline' }, 'Project', pick) : null
+        board.projects.length
+          ? h(
+              'div',
+              { class: 'rs-acts-row' },
+              h('label', { class: 'rs-inline' }, 'Project', pick),
+              h('label', { class: 'rs-inline' }, 'As', side)
+            )
+          : null
       )
     );
     view.appendChild(body);
     function show(id) {
       M.clear(body);
       body.appendChild(M.loading());
-      M.api('GET', '/api/app/resources?preview=' + encodeURIComponent(id)).then(
+      M.api(
+        'GET',
+        '/api/app/resources?preview=' + encodeURIComponent(id) + '&side=' + side.value
+      ).then(
         function (d) {
           M.clear(body);
           var tools = M.resources.services(d.services, null);
@@ -143,6 +172,9 @@
       );
     }
     pick.addEventListener('change', function () {
+      show(pick.value);
+    });
+    side.addEventListener('change', function () {
       show(pick.value);
     });
     if (board.projects.length) show(board.projects[0].id);

@@ -18982,3 +18982,17 @@ textarea.form-input.iv-notes {
   background: rgba(217, 119, 6, 0.18);
   color: #fde68a;
 }
+.rs-project-acts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+.rs-acts-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  color: var(--text-tertiary);
+  font-size: 0.85rem;
+}
