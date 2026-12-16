@@ -92,6 +92,22 @@ const ACTIONS = new Set([
   'review-interview-export',
   // Who may do what (server/permissions.js): detail lists the keys changed.
   'permissions-change',
+  // The mentee resources (server/resources.js): subject_key is the request's
+  // or the project's id; detail has the category, amounts and the decision,
+  // never what was written.
+  'resources-list',
+  'resources-view',
+  'resources-request',
+  'resources-withdraw',
+  'resources-decide',
+  'resources-paid',
+  'resources-cap',
+  'resources-settings',
+  'resources-export',
+  // The services (Zoom, Claude…): subject_key is the service's or the access
+  // request's id.
+  'resources-service',
+  'resources-access',
 ]);
 
 /**

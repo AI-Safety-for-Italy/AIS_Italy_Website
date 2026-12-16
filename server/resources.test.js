@@ -1,0 +1,507 @@
+// Tests for the mentee resources (server/resources.js), their page's own
+// sign-in (server/mentee-auth.js) and both APIs, on the invented sheets of
+// server/crm/fixtures.js: mentor Ada and mentee Gino make one project, mentor
+// Bruno another. Run with `npm run test:meet`.
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+
+process.env.SESSION_SECRET = 'x'.repeat(40);
+
+const db = require('./db');
+const testDb = require('./test-db');
+const auth = require('./auth');
+const permissions = require('./permissions');
+const sheets = require('./sheets');
+const crm = require('./crm/crypto');
+const sources = require('./crm/sources');
+const records = require('./crm/records');
+const menteeAuth = require('./mentee-auth');
+const resources = require('./resources');
+const menteeApi = require('./routes/app/mentee');
+const boardApi = require('./routes/app/resources');
+
+const ADA = () => crm.personKey('ada@example.org');
+const GINO = () => crm.personKey('gino@example.org');
+const BRUNO = () => crm.personKey('bruno@example.org');
+const OTHER_MENTEE = () => crm.personKey('someone@example.org');
+
+let adaGino;
+let brunoOther;
+
+beforeEach(async () => {
+  await testDb.fresh();
+  process.env.CRM_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString('base64');
+  process.env.CRM_KEY_SECRET = 'a-crm-secret-of-at-least-thirty-two-characters';
+  process.env.CRM_SHEETS_FAKE = '1';
+  process.env.DISCORD_ROLE_MENTEE = 'r-mentee';
+  process.env.DISCORD_ROLE_MENTOR = 'r-mentor';
+  delete process.env.MEET_DEV_LOGIN;
+  delete process.env.DISCORD_BOT_TOKEN_AIS_TEAM_AREA;
+  delete process.env.DISCORD_GUILD_ID;
+  sheets.setForTests();
+  permissions.setFetch(() => {
+    throw new Error('no network in tests');
+  });
+  const { rows } = await db.query(
+    `update app_users set last_login_at = now() where kind = 'admin' returning *`
+  );
+  const admin = { id: rows[0].id, kind: 'admin', name: rows[0].name };
+  for (const id of sources.SHEET_SOURCES) await records.importSource(admin, id);
+  adaGino = (
+    await db.query(
+      `insert into crm_matches (mentor_key, mentee_key, track) values ($1, $2, 'projects')
+       returning id`,
+      [ADA(), GINO()]
+    )
+  ).rows[0].id;
+  brunoOther = (
+    await db.query(
+      `insert into crm_matches (mentor_key, mentee_key, track) values ($1, $2, 'projects')
+       returning id`,
+      [BRUNO(), OTHER_MENTEE()]
+    )
+  ).rows[0].id;
+});
+
+/** Someone signed in on /mentee/, as requireMentee gives them. */
+async function signIn(name, email, roles) {
+  const row = await menteeAuth.upsert({ discordId: `d-${name}`, name, email, roles });
+  return menteeAuth.requireMentee({
+    headers: { cookie: `${menteeAuth.COOKIE}=${menteeAuth.makeSession(row.id, 0)}` },
+  });
+}
+const gino = () => signIn('Gino', 'gino@example.org', ['r-mentee']);
+const ada = () => signIn('Ada', 'ada@example.org', ['r-mentor']);
+const bruno = () => signIn('Bruno', 'bruno@example.org', ['r-mentor']);
+
+async function direttivo(name = 'Dora') {
+  await permissions.saveRolePermissions([
+    { roleId: 'r-dir', roleName: 'Direttivo', permissions: ['resources_admin'] },
+  ]);
+  return auth.upsertDiscordUser({ discordId: `app-${name}`, name, roles: ['r-dir'] });
+}
+
+async function rejects(promise, status) {
+  await assert.rejects(promise, (err) => err.status === status);
+}
+
+function ask(mentee, extra = {}) {
+  return resources.createRequest(mentee, {
+    matchId: adaGino,
+    title: 'Dataset licence',
+    category: 'data',
+    amount: '120',
+    reason: 'The eval needs it.',
+    ...extra,
+  });
+}
+
+const requestsOf = (view) => view.projects[0].requests;
+
+async function call(api, { method = 'GET', url, cookie, body } = {}) {
+  const headers = { 'content-type': 'application/json' };
+  if (cookie) headers.cookie = cookie;
+  const res = {
+    statusCode: 200,
+    headers: {},
+    setHeader(k, v) {
+      this.headers[k] = v;
+    },
+    end(text) {
+      try {
+        this.body = text ? JSON.parse(text) : null;
+      } catch {
+        this.body = text;
+      }
+    },
+  };
+  await api({ method, url, headers, body, socket: {} }, res);
+  return res;
+}
+
+// ── The two sessions never stand in for each other ──────────────────────────
+
+test('a session of /mentee/ is no session of /app/, and the other way round', async () => {
+  const row = await menteeAuth.upsert({ discordId: 'd-g', name: 'Gino', roles: ['r-mentee'] });
+  const menteeValue = menteeAuth.makeSession(row.id, 0);
+  // Pasted into the cookie of /app/: nobody.
+  assert.equal(
+    await auth.currentUser({ headers: { cookie: `${auth.COOKIE}=${menteeValue}` } }),
+    null
+  );
+  // A session of /app/, even of the same id, is none on /mentee/.
+  const member = await auth.upsertDiscordUser({ discordId: 'd-x', name: 'X', roles: [] });
+  for (const value of [auth.makeSession(member.id), auth.makeSession(row.id)]) {
+    await rejects(
+      menteeAuth.requireMentee({ headers: { cookie: `${menteeAuth.COOKIE}=${value}` } }),
+      401
+    );
+  }
+  const res = await call(menteeApi, {
+    url: '/api/app/mentee',
+    cookie: `${auth.COOKIE}=${auth.makeSession(member.id)}`,
+  });
+  assert.equal(res.statusCode, 401);
+});
+
+test('signing in there makes no account of /app/', async () => {
+  const before = (await db.query('select count(*)::int as n from app_users')).rows[0].n;
+  await gino();
+  const after = (await db.query('select count(*)::int as n from app_users')).rows[0].n;
+  assert.equal(after, before);
+});
+
+test('only the Mentee and Mentor roles open /mentee/; losing them ends the session', async () => {
+  assert.deepEqual(menteeAuth.allowedRoles(), ['r-mentee', 'r-mentor']);
+  await rejects(signIn('Pia', 'pia@example.org', ['r-other']), 401);
+  const g = await gino();
+  await db.query(`update resource_users set roles = '{}' where id = $1`, [g.id]);
+  await rejects(
+    menteeAuth.requireMentee({
+      headers: { cookie: `${menteeAuth.COOKIE}=${menteeAuth.makeSession(g.id, 0)}` },
+    }),
+    401
+  );
+});
+
+test('the Mentee role takes no keys of /app/', async () => {
+  await rejects(
+    permissions.saveRolePermissions([
+      { roleId: 'r-mentee', roleName: 'Mentee', permissions: ['forms'] },
+    ]),
+    400
+  );
+  // The Mentor role is any other role.
+  await permissions.saveRolePermissions([
+    { roleId: 'r-mentor', roleName: 'Mentor', permissions: ['forms'] },
+  ]);
+});
+
+test('the sign-in of /mentee/ lets in its two roles and no other', async () => {
+  const discord = require('./discord');
+  const profile = (roles) => async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      url.endsWith('/oauth2/token')
+        ? { access_token: 't' }
+        : url.endsWith('/users/@me')
+        ? { id: '1', username: 'g', verified: true, email: 'gino@example.org' }
+        : { roles },
+  });
+  process.env.DISCORD_ROLES_IDS = 'r-app';
+  const args = { code: 'c', redirectUri: 'x', onlyRoles: menteeAuth.allowedRoles() };
+  await assert.rejects(discord.verify(args, profile(['r-app'])), (e) => e.code === 'missing_role');
+  const ok = await discord.verify(args, profile(['r-mentee']));
+  assert.equal(ok.email, 'gino@example.org');
+  delete process.env.DISCORD_ROLES_IDS;
+});
+
+// ── What each sees ──────────────────────────────────────────────────────────
+
+test('the mentee sees their project, the mentor theirs, nobody another', async () => {
+  const g = await resources.menteeView(await gino());
+  assert.equal(g.projects.length, 1);
+  assert.equal(g.projects[0].id, adaGino);
+  assert.equal(g.projects[0].role, 'mentee');
+  assert.equal(g.projects[0].mentee, 'Gino Mentee');
+  assert.deepEqual(g.projects[0].mentors, ['Ada Esempio']);
+  assert.equal(g.projects[0].title, 'Sonde lineari sui modelli piccoli');
+  assert.equal(g.projects[0].totals.cap, 50000);
+
+  const a = await resources.menteeView(await ada());
+  assert.deepEqual(
+    a.projects.map((p) => [p.id, p.role]),
+    [[adaGino, 'mentor']]
+  );
+  // A mentor's email with the Mentee role only: the mentor side stays shut.
+  const adaAsMentee = await signIn('Ada2', 'ada@example.org', ['r-mentee']);
+  assert.equal((await resources.menteeView(adaAsMentee)).projects.length, 0);
+  // Unknown to the board.
+  const nobody = await resources.menteeView(await signIn('Pia', 'pia@example.org', ['r-mentee']));
+  assert.equal(nobody.projects.length, 0);
+});
+
+test('a Discord account linked on the members board finds its project without the email', async () => {
+  await db.query(
+    `insert into community_members (id, person_key, discord_id, details_encrypted, source)
+     values (gen_random_uuid(), $1, 'd-Gino', 'x', 'board')`,
+    [GINO()]
+  );
+  const g = await signIn('Gino', null, ['r-mentee']);
+  assert.equal((await resources.menteeView(g)).projects[0].id, adaGino);
+});
+
+// ── Asking ──────────────────────────────────────────────────────────────────
+
+test('a request is checked: own project, a kind, a sum, a web link', async () => {
+  const g = await gino();
+  const view = await ask(g, { link: 'https://example.org/licence' });
+  const r = requestsOf(view)[0];
+  assert.equal(r.amount, 12000);
+  assert.equal(r.status, 'mentor');
+  assert.equal(r.canWithdraw, true);
+  assert.equal(r.canDecide, false);
+  assert.equal(view.projects[0].totals.waiting, 12000);
+  assert.equal(view.projects[0].totals.left, 38000);
+
+  await rejects(ask(g, { matchId: brunoOther }), 403);
+  await rejects(ask(g, { category: 'yacht' }), 400);
+  await rejects(ask(g, { amount: '-5' }), 400);
+  await rejects(ask(g, { amount: '1.234' }), 400);
+  await rejects(ask(g, { amount: '20000' }), 400);
+  await rejects(ask(g, { link: 'javascript:alert(1)' }), 400);
+  await rejects(ask(g, { title: '' }), 400);
+  // A mentor asks for nothing.
+  await rejects(ask(await ada()), 403);
+});
+
+test('no more than a day’s worth of requests', async () => {
+  const g = await gino();
+  for (let i = 0; i < resources.MAX_PER_DAY; i++) await ask(g, { amount: '1' });
+  await rejects(ask(g, { amount: '1' }), 429);
+});
+
+test('the mentee withdraws only their own open requests', async () => {
+  const g = await gino();
+  const id = requestsOf(await ask(g))[0].id;
+  const a = await ada();
+  await rejects(resources.withdrawRequest(a, id), 409);
+  const view = await resources.withdrawRequest(g, id);
+  assert.equal(requestsOf(view)[0].status, 'withdrawn');
+  await rejects(resources.withdrawRequest(g, id), 409);
+});
+
+// ── Deciding ────────────────────────────────────────────────────────────────
+
+test('the mentor approves; compute and AI credits go on to the direttivo', async () => {
+  const g = await gino();
+  const a = await ada();
+  const data = requestsOf(await ask(g, { amount: '100' }))[0].id;
+  const credits = requestsOf(await ask(g, { category: 'ai_api', amount: '50' }))[0].id;
+  const gpu = requestsOf(await ask(g, { category: 'compute', amount: '50' }))[0].id;
+
+  const view = await resources.menteeView(a);
+  assert.equal(
+    requestsOf(view).every((r) => r.canDecide),
+    true
+  );
+
+  await resources.mentorDecide(a, data, { approve: true });
+  await resources.mentorDecide(a, credits, { approve: true });
+  const after = await resources.mentorDecide(a, gpu, { approve: false, note: 'Use Colab' });
+  const byId = new Map(requestsOf(after).map((r) => [r.id, r]));
+  assert.equal(byId.get(data).status, 'approved');
+  assert.equal(byId.get(credits).status, 'board');
+  assert.equal(byId.get(gpu).status, 'rejected');
+  assert.equal(byId.get(gpu).mentor.note, 'Use Colab');
+  // Decided once: not again.
+  await rejects(resources.mentorDecide(a, data, { approve: false }), 409);
+});
+
+test('over the cap, even a small kind needs the direttivo', async () => {
+  const g = await gino();
+  const a = await ada();
+  const first = requestsOf(await ask(g, { amount: '450' }))[0].id;
+  await resources.mentorDecide(a, first, { approve: true });
+  const second = requestsOf(await ask(g, { amount: '100' }))[0].id;
+  const view = await resources.mentorDecide(a, second, { approve: true });
+  assert.equal(requestsOf(view).find((r) => r.id === second).status, 'board');
+});
+
+test('only the project’s mentors decide, never on their own request', async () => {
+  const g = await gino();
+  const id = requestsOf(await ask(g))[0].id;
+  await rejects(resources.mentorDecide(await bruno(), id, { approve: true }), 404);
+  await rejects(resources.mentorDecide(g, id, { approve: true }), 404);
+  // Gino, mentor of his own project too, still cannot approve himself.
+  const both = await signIn('Gino', 'gino@example.org', ['r-mentee', 'r-mentor']);
+  await db.query('update crm_matches set co_mentors = $2 where id = $1', [adaGino, [GINO()]]);
+  await rejects(resources.mentorDecide(both, id, { approve: true }), 403);
+});
+
+// ── The direttivo ───────────────────────────────────────────────────────────
+
+test('the direttivo needs its key, approves, pays, and sets the caps', async () => {
+  const outsider = await auth.upsertDiscordUser({ discordId: 'app-o', name: 'O', roles: [] });
+  await rejects(resources.boardView(outsider), 403);
+
+  const dora = await direttivo();
+  const g = await gino();
+  const a = await ada();
+  const credits = requestsOf(await ask(g, { category: 'ai_api', amount: '80' }))[0].id;
+  await rejects(resources.markPaid(dora, credits), 409); // the mentor first
+  await resources.mentorDecide(a, credits, { approve: true });
+
+  let view = await resources.boardView(dora);
+  assert.equal(view.budget.total, 750000);
+  assert.equal(view.budget.waitingBoard, 8000);
+  assert.equal(view.budget.capsGiven, 100000);
+
+  await rejects(resources.markPaid(dora, credits), 409); // not approved yet
+  await resources.boardDecide(dora, credits, { approve: true });
+  view = await resources.markPaid(dora, credits);
+  const project = view.projects.find((p) => p.id === adaGino);
+  assert.equal(project.requests[0].status, 'paid');
+  assert.equal(project.requests[0].paid.name, 'Dora');
+  assert.equal(view.budget.paid, 8000);
+  assert.equal(view.budget.left, 742000);
+
+  view = await resources.setCap(dora, adaGino, { cap: '1200' });
+  assert.equal(view.projects.find((p) => p.id === adaGino).totals.cap, 120000);
+  view = await resources.setTotal(dora, { total: '8000' });
+  assert.equal(view.budget.total, 800000);
+
+  const audit = await db.query(
+    `select action from crm_audit where action like 'resources-%' order by id`
+  );
+  assert.ok(audit.rows.some((r) => r.action === 'resources-paid'));
+  assert.ok(audit.rows.some((r) => r.action === 'resources-decide'));
+});
+
+test('a direttivo member who is also the mentee cannot approve their own request', async () => {
+  const dora = await direttivo('Gino');
+  // The same Discord account on both sides.
+  const g = await signIn('Gino', 'gino@example.org', ['r-mentee']);
+  await db.query(`update resource_users set discord_id = 'app-Gino' where id = $1`, [g.id]);
+  const id = requestsOf(await ask(g, { category: 'compute' }))[0].id;
+  await resources.mentorDecide(await ada(), id, { approve: true });
+  await rejects(resources.boardDecide(dora, id, { approve: true }), 403);
+});
+
+test('"see as the mentee" shows the project read-only', async () => {
+  const dora = await direttivo();
+  await ask(await gino());
+  const view = await resources.preview(dora, adaGino);
+  assert.equal(view.preview, true);
+  assert.equal(view.projects[0].canRequest, false);
+  assert.equal(view.projects[0].requests[0].canDecide, false);
+  assert.equal(view.projects[0].requests[0].canWithdraw, false);
+});
+
+test('the CSV defuses spreadsheet formulas', async () => {
+  const dora = await direttivo();
+  await ask(await gino(), { title: '=HYPERLINK("x")' });
+  const { csv } = await resources.exportCsv(dora);
+  assert.match(csv, /"'=HYPERLINK\(""x""\)"/);
+});
+
+// ── Through the APIs ────────────────────────────────────────────────────────
+
+test('the mentee API: sign-in cookie, a request, signing out', async () => {
+  const row = await menteeAuth.upsert({
+    discordId: 'd-api',
+    name: 'Gino',
+    email: 'gino@example.org',
+    roles: ['r-mentee'],
+  });
+  const cookie = `${menteeAuth.COOKIE}=${menteeAuth.makeSession(row.id, 0)}`;
+  let res = await call(menteeApi, { url: '/api/app/mentee', cookie });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.projects[0].id, adaGino);
+  res = await call(menteeApi, {
+    method: 'POST',
+    url: '/api/app/mentee?action=request',
+    cookie,
+    body: { matchId: adaGino, title: 'GPU', category: 'compute', amount: 30, reason: 'Runs' },
+  });
+  assert.equal(res.statusCode, 201);
+  res = await call(menteeApi, {
+    method: 'POST',
+    url: '/api/app/mentee?action=logout',
+    cookie,
+    body: {},
+  });
+  assert.match(String(res.headers['Set-Cookie']), /Max-Age=0/);
+  res = await call(menteeApi, { url: '/api/app/mentee', cookie });
+  assert.equal(res.statusCode, 401);
+});
+
+test('the dev sign-in is off unless MEET_DEV_LOGIN', async () => {
+  const res = await call(menteeApi, {
+    method: 'POST',
+    url: '/api/app/mentee?action=dev',
+    body: { name: 'X' },
+  });
+  assert.equal(res.statusCode, 404);
+});
+
+test('the direttivo API answers only to its key', async () => {
+  const outsider = await auth.upsertDiscordUser({ discordId: 'app-o', name: 'O', roles: [] });
+  let res = await call(boardApi, {
+    url: '/api/app/resources',
+    cookie: `${auth.COOKIE}=${auth.makeSession(outsider.id)}`,
+  });
+  assert.equal(res.statusCode, 403);
+  const dora = await direttivo();
+  res = await call(boardApi, {
+    url: '/api/app/resources?view=export',
+    cookie: `${auth.COOKIE}=${auth.makeSession(dora.id)}`,
+  });
+  assert.equal(res.statusCode, 200);
+  assert.match(res.headers['Content-Type'], /text\/csv/);
+});
+
+// ── Services: Zoom, Claude… ─────────────────────────────────────────────────
+
+test('Zoom and Claude are there from the start; Claude asks for access', async () => {
+  const view = await resources.menteeView(await gino());
+  assert.deepEqual(
+    view.services.map((s) => [s.name, s.access]),
+    [
+      ['Zoom', false],
+      ['Claude', true],
+    ]
+  );
+  // Mentors see them too, and so does someone with no project yet.
+  assert.equal((await resources.menteeView(await ada())).services.length, 2);
+  const pia = await signIn('Pia', 'pia@example.org', ['r-mentee']);
+  assert.equal((await resources.menteeView(pia)).services.length, 2);
+});
+
+test('access to a service goes straight to the direttivo, once at a time', async () => {
+  const g = await gino();
+  const services = (await resources.menteeView(g)).services;
+  const zoom = services.find((s) => s.name === 'Zoom');
+  const claude = services.find((s) => s.name === 'Claude');
+  await rejects(resources.requestAccess(g, { serviceId: zoom.id }), 404); // nothing to ask
+  let view = await resources.requestAccess(g, { serviceId: claude.id, note: 'For the paper' });
+  assert.equal(view.services.find((s) => s.id === claude.id).mine.status, 'pending');
+  await rejects(resources.requestAccess(g, { serviceId: claude.id }), 409);
+  assert.equal(await resources.boardTodo(), 1);
+
+  const dora = await direttivo();
+  const board = await resources.boardView(dora);
+  assert.deepEqual(
+    board.access.map((a) => [a.service, a.who, a.note]),
+    [['Claude', 'Gino', 'For the paper']]
+  );
+  await resources.decideAccess(dora, board.access[0].id, { done: true, note: 'Invited' });
+  await rejects(resources.decideAccess(dora, board.access[0].id, { done: false }), 409);
+  view = await resources.menteeView(g);
+  const mine = view.services.find((s) => s.id === claude.id).mine;
+  assert.deepEqual([mine.status, mine.note], ['done', 'Invited']);
+  // Given once, it can be asked again (say, a new account).
+  await resources.requestAccess(g, { serviceId: claude.id });
+});
+
+test('the direttivo adds, changes and hides services; links are web links only', async () => {
+  const outsider = await auth.upsertDiscordUser({ discordId: 'app-o', name: 'O', roles: [] });
+  await rejects(resources.saveService(outsider, { name: 'X' }), 403);
+  const dora = await direttivo();
+  let board = await resources.saveService(dora, {
+    name: 'Overleaf',
+    description: 'Shared papers',
+    how: 'Use the team link',
+    link: 'https://www.overleaf.com/',
+    position: 3,
+  });
+  const overleaf = board.services.find((s) => s.name === 'Overleaf');
+  assert.equal(overleaf.access, false);
+  await rejects(resources.saveService(dora, { name: 'Bad', link: 'javascript:alert(1)' }), 400);
+  await rejects(resources.saveService(dora, { name: '' }), 400);
+  board = await resources.saveService(dora, { ...overleaf, hidden: true });
+  assert.equal(board.services.find((s) => s.id === overleaf.id).hidden, true);
+  const names = (await resources.menteeView(await gino())).services.map((s) => s.name);
+  assert.deepEqual(names, ['Zoom', 'Claude']);
+});

@@ -162,6 +162,22 @@ module.exports = [
     ],
     actions: [],
   },
+  // The mentee resources (server/resources.js): every project's budget and
+  // requests, for the direttivo. Mentees and mentors use /mentee/, outside
+  // the personal area.
+  {
+    key: 'resources',
+    faces: true,
+    title: 'Mentee resources',
+    group: 'mentorship',
+    navLabel: 'Resources',
+    url: '/app/resources/',
+    area: 'resources',
+    text: 'The projects’ budgets: approve, pay, set the caps.',
+    icon: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/><path d="M8 6V4.5h8V6"/>',
+    tabs: [],
+    actions: [],
+  },
   {
     key: 'forms',
     title: 'Forms',

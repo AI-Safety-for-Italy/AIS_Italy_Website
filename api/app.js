@@ -24,10 +24,14 @@ const ROUTES = {
   highlights: require('../server/routes/app/highlights'),
   'local-groups': require('../server/routes/app/local-groups'),
   members: require('../server/routes/app/members'),
+  // The page of the mentees and mentors (/mentee/), with a session of its
+  // own, never one of /app/: here only to save a function.
+  mentee: require('../server/routes/app/mentee'),
   overview: require('../server/routes/app/overview'),
   permissions: require('../server/routes/app/permissions'),
   poll: require('../server/routes/app/poll'),
   polls: require('../server/routes/app/polls'),
+  resources: require('../server/routes/app/resources'),
   settings: require('../server/routes/app/settings'),
 };
 
