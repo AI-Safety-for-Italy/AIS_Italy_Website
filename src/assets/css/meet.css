@@ -4078,23 +4078,147 @@ dialog.crm-panel {
   align-items: center;
 }
 
+/* The active pairs: by track, then one row per mentor with their mentees. */
+.crm-pairs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.crm-pairs-summary {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.crm-pairs-summary .is-over {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.crm-pairs-group + .crm-pairs-group {
+  margin-top: 1.5rem;
+}
+
+.crm-pairs-track {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
 .crm-pairs {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.crm-pairs li {
+.crm-pairs-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  padding: 0.6rem 0;
-  border-top: 1px solid var(--border-muted);
+  align-items: flex-start;
+  gap: 0.6rem 1.5rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--border-muted);
 }
 
-.crm-pairs li:first-child {
-  border-top: 0;
+.crm-pairs-mentor {
+  flex: 0 0 15rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.crm-pairs-co {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.crm-pairs-places {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.crm-pairs-places.is-over {
+  color: var(--warning);
+}
+
+.crm-places {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.crm-place {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-default);
+}
+
+.crm-place.is-taken {
+  background: var(--accent);
+}
+
+.crm-place.is-over {
+  background: var(--warning);
+}
+
+.crm-pairs-mentees {
+  flex: 1 1 28rem;
+  min-width: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.crm-pairs-mentee {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 0.75rem;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-full);
+  background: var(--bg-overlay);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.crm-pairs-end {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.crm-pairs-end:hover,
+.crm-pairs-end:focus-visible {
+  color: var(--error);
+  background: var(--bg-tertiary);
+}
+
+@media (max-width: 640px) {
+  .crm-pairs-mentor {
+    flex-basis: 100%;
+  }
 }
 
 /* ── Forms: the public page and the preview (forms-render.js) ─────────────── */

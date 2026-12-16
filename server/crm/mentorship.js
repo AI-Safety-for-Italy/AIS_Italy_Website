@@ -262,11 +262,12 @@ async function siteRows() {
 /** The whole board for the page. */
 async function board(user) {
   const { people, unlinked, problems } = await gather();
-  const [state, notes, matches, site] = await Promise.all([
+  const [state, notes, matches, site, places] = await Promise.all([
     states(),
     noteCounts(),
     activeMatches(),
     siteRows(),
+    sitePlaces(),
   ]);
   const matchCount = new Map();
   matches.forEach((m) => {
@@ -283,6 +284,9 @@ async function board(user) {
     .filter((c) => c.kind === 'mentor')
     .forEach((c) => {
       c.online = site.has(c.key) ? !site.get(c.key) : Boolean(siteYaml(c.name));
+      // The places set on their site entry win over the application's answer,
+      // as when a pair is made.
+      withPlaces(c, places);
     });
   const byName = (a, b) => a.name.localeCompare(b.name, 'it');
   const names = new Map(cards.map((c) => [`${c.kind}:${c.key}`, c.name]));
