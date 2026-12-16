@@ -19005,3 +19005,19 @@ textarea.form-input.iv-notes {
   display: grid;
   gap: 0.35rem;
 }
+.rs-guide {
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  border-left: 3px solid var(--accent-700);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+}
+.rs-guide h3 {
+  margin: 0 0 0.35rem;
+}
+.rs-guide p {
+  margin: 0;
+  max-width: 70ch;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}

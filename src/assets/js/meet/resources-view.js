@@ -365,6 +365,16 @@
           'div',
           { class: 'rs-list' },
           h(
+            'div',
+            { class: 'rs-guide' },
+            h('h3', null, 'How much to ask for'),
+            h(
+              'p',
+              null,
+              'We expect most grants to fall between $50 and $100 for initial experiments to develop your proof of concept, then up to $500 once you have evidence of initial traction (a strong proof of concept or promising preliminary results). We encourage you to submit a separate request for each of these stages.'
+            )
+          ),
+          h(
             'h3',
             null,
             p.role === 'mentor'
