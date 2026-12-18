@@ -102,6 +102,8 @@ const ACTIONS = new Set([
   'resources-decide',
   'resources-paid',
   'resources-cap',
+  'resources-gpu',
+  'resources-guide',
   'resources-settings',
   'resources-export',
   // The services (Zoom, Claude…): subject_key is the service's or the access
@@ -109,6 +111,12 @@ const ACTIONS = new Set([
   'resources-service',
   'resources-access',
   'resources-test',
+  // ORFEO GPU hours (server/orfeo.js): subject_key is the ORFEO username
+  // (account) or the project's key (ping).
+  'orfeo-settings',
+  'orfeo-account',
+  'orfeo-ping',
+  'orfeo-sandbox',
 ]);
 
 /**

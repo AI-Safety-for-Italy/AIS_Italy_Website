@@ -1,5 +1,5 @@
 ---
-title: Mentee resources
+title: Mentee area
 # The page of the mentorship's mentees and mentors: their project's budget,
 # their requests, and the mentors' approvals (server/resources.js). Outside
 # /app/ on purpose: its own Discord sign-in, by the Mentee and Mentor roles,
@@ -10,7 +10,7 @@ noindex: true
 excludeFromSitemap: true
 eleventyExcludeFromCollections: true
 meetHead: true
-seoTitle: 'Mentee resources | AI Safety for Italy'
+seoTitle: 'Mentee area | AI Safety for Italy'
 seoDescription: 'Ask for and approve the resources of the AI Safety for Italy mentorship projects.'
 ---
 {% extends "base.njk" %}
@@ -19,7 +19,7 @@ seoDescription: 'Ask for and approve the resources of the AI Safety for Italy me
   <div class="container rs-hero-inner">
     <div>
       <span class="eyebrow">Mentorship</span>
-      <h1>Mentee resources</h1>
+      <h1>Mentee area</h1>
     </div>
     <div id="rsWho"></div>
   </div>
@@ -31,5 +31,8 @@ seoDescription: 'Ask for and approve the resources of the AI Safety for Italy me
 
 <script src="/assets/js/meet/common.js?v={{ build }}" defer></script>
 <script src="/assets/js/meet/resources-view.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-orfeo.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-guide.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-polls.js?v={{ build }}" defer></script>
 <script src="/assets/js/meet/resources-mentee.js?v={{ build }}" defer></script>
 {% endblock %}

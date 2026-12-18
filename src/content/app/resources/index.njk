@@ -1,5 +1,5 @@
 ---
-title: Mentee resources
+title: Mentee area
 # The mentee resources for the direttivo (server/resources.js): the budget of
 # the programme, the requests waiting for them, and every project with its
 # cap. An empty shell: everything comes from /api/app/resources once the
@@ -10,29 +10,19 @@ wide: true
 noindex: true
 excludeFromSitemap: true
 eleventyExcludeFromCollections: true
-seoTitle: 'Mentee resources | AI Safety for Italy'
+seoTitle: 'Mentee area | AI Safety for Italy'
 ---
 {% extends "app.njk" %}
 {% block actions %}
-<a class="btn btn-outline btn-sm" href="/mentee/" target="_blank" rel="noopener">Open the mentee page</a>
+<a class="btn btn-outline btn-sm" href="/mentee/" target="_blank" rel="noopener">Open the mentee area</a>
 <a class="btn btn-outline btn-sm" id="rsCsv" href="/api/app/resources?view=export" download hidden>Download CSV</a>
 {% endblock %}
 {% block page %}
     <div id="rsBoard"></div>
 
-<dialog class="meet-dialog rs-dialog" id="rsPreview" aria-labelledby="rsPreviewTitle">
-  <div class="dialog-body">
-    <div class="rs-dialog-head">
-      <h2 id="rsPreviewTitle">As the mentee sees it</h2>
-      <button type="button" class="btn btn-outline btn-sm" id="rsPreviewClose">Close</button>
-    </div>
-    <div id="rsPreviewBody"></div>
-  </div>
-</dialog>
-
 <dialog class="meet-dialog" id="rsServiceDialog" aria-labelledby="rsServiceTitle">
   <form class="dialog-body form-grid" id="rsServiceForm" novalidate>
-    <h2 id="rsServiceTitle">Service</h2>
+    <h2 id="rsServiceTitle">Tool</h2>
     <label><span class="form-label">Name</span><input class="form-input is-compact" name="name" maxlength="80" required></label>
     <label><span class="form-label">What it is for</span><textarea class="form-input is-compact is-short" name="description" maxlength="500"></textarea></label>
     <label><span class="form-label">How to get it</span><textarea class="form-input is-compact is-short" name="how" maxlength="2000"></textarea>
@@ -53,5 +43,7 @@ seoTitle: 'Mentee resources | AI Safety for Italy'
 <script src="/assets/js/meet/common.js?v={{ build }}" defer></script>
 <script src="/assets/js/meet/app-common.js?v={{ build }}" defer></script>
 <script src="/assets/js/meet/resources-view.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-orfeo.js?v={{ build }}" defer></script>
+<script src="/assets/js/meet/resources-guide-editor.js?v={{ build }}" defer></script>
 <script src="/assets/js/meet/resources-board.js?v={{ build }}" defer></script>
 {% endblock %}

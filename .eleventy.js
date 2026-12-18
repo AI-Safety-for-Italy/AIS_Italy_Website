@@ -197,6 +197,9 @@ module.exports = function(eleventyConfig) {
   eleventyConfig.addPassthroughCopy({ "src/assets/img/apple-touch-icon.png": "apple-touch-icon.png" });
 
   eleventyConfig.addPassthroughCopy("src/llms.txt");
+  // The ORFEO checker and its installer, fetched with curl on the cluster
+  // (server/orfeo.js, /mentee/).
+  eleventyConfig.addPassthroughCopy("src/orfeo");
 
   // Watch targets for live reload
   eleventyConfig.addWatchTarget("src/assets/css/");

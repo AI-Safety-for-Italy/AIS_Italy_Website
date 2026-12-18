@@ -19021,3 +19021,2016 @@ textarea.form-input.iv-notes {
   color: var(--text-secondary);
   line-height: 1.55;
 }
+
+/* ── ORFEO GPU hours (resources-orfeo.js) ───────────────────────────────── */
+.or-section {
+  border-top: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.or-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.or-section-head h3 {
+  margin: 0;
+}
+.or-usage {
+  display: grid;
+  gap: 0.75rem;
+}
+.or-kind-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.3rem;
+}
+.rs-bar-part.or-over {
+  background: #c0392b;
+}
+.or-warn {
+  color: #c0392b;
+  font-weight: 600;
+}
+.or-sync {
+  font-size: 0.8rem;
+}
+.or-mine {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.or-user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.or-user-form {
+  display: flex;
+  gap: 0.5rem;
+}
+.or-user-form .form-input {
+  max-width: 14rem;
+}
+/* Blocks to paste: a light terminal, a green prompt in the margin. */
+.or-code-wrap {
+  margin: 0.6rem 0;
+  max-width: 46rem;
+  position: relative;
+}
+.or-code {
+  font-family: var(--font-mono);
+  background: #edf2ee;
+  border: 1px solid #d5e2d8;
+  border-radius: 6px;
+  color: #1f2a24;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  margin: 0;
+  overflow-x: auto;
+  padding: 0.7rem 4.5rem 0.7rem 0.9rem;
+}
+.or-code code {
+  display: grid;
+}
+.or-line {
+  min-height: 1.6em;
+  white-space: pre;
+}
+.or-line.is-cmd::before {
+  color: #006b3c;
+  content: '$ ';
+  font-weight: 700;
+  user-select: none;
+}
+.or-comment {
+  color: #6f8277;
+}
+.or-code.is-file .or-line {
+  color: #2c3a32;
+}
+.or-copy {
+  background: #fff;
+  border: 1px solid #c4d4c8;
+  border-radius: 4px;
+  color: #006b3c;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.12rem 0.55rem;
+  position: absolute;
+  right: 0.5rem;
+  top: 0.5rem;
+}
+.or-copy:hover {
+  border-color: #006b3c;
+}
+.or-copy:focus-visible,
+.or-step-head:focus-visible {
+  outline: 2px solid #006b3c;
+  outline-offset: 2px;
+}
+
+/* ORFEO on /mentee/: its own panel, what it is first, then the guide. */
+.or-tab {
+  display: grid;
+  gap: 1.5rem;
+}
+.or-intro {
+  align-items: start;
+  display: grid;
+  gap: 1.25rem 2.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+}
+.or-intro h3 {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  line-height: 1.25;
+  margin: 0 0 0.5rem;
+}
+.or-intro-text p {
+  line-height: 1.65;
+  margin: 0;
+  max-width: 44rem;
+}
+.or-intro-buys {
+  background: var(--accent-50, #eef5f0);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+}
+.or-intro-buys p {
+  font-size: 0.92rem;
+  margin: 0;
+}
+.or-intro-buys .or-buys {
+  margin: 0.6rem 0;
+}
+.or-guide-grid {
+  border-top: 1px solid var(--border-default);
+  display: grid;
+  gap: 2rem 3rem;
+  grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 1fr);
+  padding-top: 1.5rem;
+}
+.or-guide-main > h3 {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  margin: 0 0 0.9rem;
+}
+.or-guide-side {
+  align-self: start;
+  display: grid;
+  gap: 1.5rem;
+  position: sticky;
+  top: 1.5rem;
+}
+.or-ok {
+  color: var(--accent-800);
+}
+
+/* What a budget buys: one figure per GPU, the same pool. */
+.or-buys {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.or-buys-item {
+  border-left: 3px solid var(--accent-400);
+  display: grid;
+  padding: 0.1rem 0 0.1rem 0.6rem;
+}
+.or-buys-item strong {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.or-buys-item span {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.or-buys.is-compact .or-buys-item strong {
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+.or-status {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  margin: 0 0 1rem;
+}
+.or-status.is-bad {
+  color: var(--secondary-600);
+  font-weight: 600;
+}
+.or-accounts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.or-account {
+  align-items: center;
+  border-top: 1px solid var(--border-default);
+  display: grid;
+  gap: 0.25rem 1rem;
+  grid-template-columns: 8rem minmax(0, 1fr) minmax(0, 1.2fr) auto auto;
+  padding: 0.6rem 0;
+}
+.or-account code {
+  font-weight: 600;
+}
+
+@media (max-width: 860px) {
+  .or-intro,
+  .or-guide-grid {
+    grid-template-columns: 1fr;
+  }
+  .or-guide-side {
+    position: static;
+  }
+  .or-account {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+/* The path: one rail, the current step open, the others one line each. */
+.or-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.or-step {
+  position: relative;
+}
+.or-step:not(:last-child)::before {
+  background: #d5e2d8;
+  bottom: -0.1rem;
+  content: '';
+  left: calc(0.95rem - 1px);
+  position: absolute;
+  top: 2.2rem;
+  width: 2px;
+}
+.or-step.is-done:not(:last-child)::before {
+  background: #006b3c;
+}
+.or-step-head {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  font: inherit;
+  gap: 0.2rem 0.75rem;
+  padding: 0.3rem 0;
+  text-align: left;
+  width: 100%;
+}
+.or-step-dot {
+  align-items: center;
+  background: #fff;
+  border: 2px solid #c4d4c8;
+  border-radius: 50%;
+  color: #6f8277;
+  display: inline-flex;
+  flex: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+  height: 1.9rem;
+  justify-content: center;
+  position: relative;
+  width: 1.9rem;
+  z-index: 1;
+}
+.or-step.is-done .or-step-dot {
+  background: #006b3c;
+  border-color: #006b3c;
+  color: #fff;
+}
+.or-step.is-now .or-step-dot {
+  border-color: #006b3c;
+  box-shadow: 0 0 0 4px rgba(0, 107, 60, 0.14);
+  color: #006b3c;
+}
+.or-step-title {
+  font-weight: 600;
+}
+.or-step.is-now .or-step-title {
+  font-size: 1.05rem;
+}
+.or-step.is-later .or-step-title {
+  color: var(--text-muted, #6b7280);
+  font-weight: 500;
+}
+.or-step-hint {
+  color: var(--text-muted, #6b7280);
+  font-size: 0.86rem;
+}
+.or-step.is-done .or-step-hint {
+  color: #006b3c;
+}
+.or-step-panel {
+  display: none;
+  padding: 0.2rem 0 1.1rem 2.65rem;
+}
+.or-step.is-open .or-step-panel {
+  display: block;
+}
+.or-step:not(.is-open) {
+  padding-bottom: 0.5rem;
+}
+.or-step-panel p {
+  line-height: 1.6;
+  margin: 0.35rem 0;
+  max-width: 42rem;
+}
+.or-step-acts {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin: 0.7rem 0 0.4rem;
+}
+.or-more {
+  margin-top: 0.6rem;
+}
+.or-more summary {
+  color: #006b3c;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* What to know: two quiet columns, no boxes. */
+.or-ref {
+  display: block;
+}
+.or-ref h4 + .or-table,
+.or-ref h4 + ul {
+  margin-top: 0.4rem;
+}
+.or-ref h4:not(:first-child) {
+  margin-top: 1.25rem;
+}
+.or-ref .or-table {
+  width: 100%;
+}
+.or-ref .or-note {
+  display: block;
+}
+.or-ref h4 {
+  font-size: 0.98rem;
+  margin: 0 0 0.5rem;
+}
+.or-ref-rules h4 + ul {
+  margin-bottom: 1.1rem;
+}
+.or-ref ul {
+  list-style: disc;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.or-ref li + li {
+  margin-top: 0.35rem;
+}
+.or-small {
+  color: var(--text-muted, #6b7280);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  margin: 0.6rem 0 0;
+}
+.or-table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  width: 100%;
+}
+.or-table th {
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  color: var(--text-muted, #6b7280);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0 0.5rem 0.35rem 0;
+  text-align: left;
+}
+.or-table td {
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.18));
+  padding: 0.45rem 0.5rem 0.45rem 0;
+  vertical-align: top;
+}
+.or-table .or-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.or-note {
+  color: var(--text-muted, #6b7280);
+  display: block;
+  font-size: 0.78rem;
+}
+
+/* Whom to ask: us. */
+.or-contact {
+  background: rgba(0, 107, 60, 0.07);
+  border-radius: 8px;
+  padding: 0.9rem 1.1rem;
+}
+.or-contact h4 {
+  font-size: 0.98rem;
+  margin: 0 0 0.3rem;
+}
+.or-contact p {
+  font-size: 0.92rem;
+  line-height: 1.55;
+  margin: 0.2rem 0 0;
+}
+.or-contact a {
+  font-weight: 600;
+}
+.or-contact-rule {
+  color: var(--text-secondary);
+}
+
+@media (max-width: 720px) {
+  .or-ref {
+    grid-template-columns: 1fr;
+  }
+  .or-step-panel {
+    padding-left: 0;
+  }
+}
+.or-fold {
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+  padding: 0.5rem 0.8rem;
+}
+.or-fold summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.or-panel h3 {
+  margin: 1.25rem 0 0.5rem;
+}
+.or-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0.75rem 0;
+}
+.or-account-input {
+  max-width: 9rem;
+}
+.or-projects {
+  display: grid;
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.or-project {
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+}
+.or-ping {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.or-alerts {
+  font-size: 0.88rem;
+  line-height: 1.6;
+  margin: 0.5rem 0 0;
+  padding-left: 1rem;
+}
+.or-panel .or-fold {
+  margin-top: 0.75rem;
+}
+
+/* ── /mentee/ and /app/resources/: a project, its balances, its tabs ───────── */
+.mp-project {
+  background: var(--bg-primary, #fff);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  margin: 0 0 2rem;
+  overflow: hidden;
+}
+.mp-project-head {
+  padding: 1.5rem 1.75rem 0;
+}
+.mp-role {
+  color: var(--accent-800);
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin: 0;
+}
+.mp-project-head h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 2.6vw, 2rem);
+  line-height: 1.15;
+  margin: 0.2rem 0 0.35rem;
+}
+.mp-people {
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Money and GPU budget side by side: the two numbers a mentee looks for. */
+.mp-balances {
+  display: grid;
+  gap: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--border-default);
+}
+.mp-balance {
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  padding: 1.1rem 1.75rem 1.3rem;
+}
+.mp-balance + .mp-balance {
+  border-left: 1px solid var(--border-default);
+}
+.mp-balance h3 {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0;
+}
+.mp-balance-main {
+  color: var(--text-secondary);
+  margin: 0;
+}
+.mp-balance-main strong {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  margin-right: 0.35rem;
+}
+.mp-balance-main.is-over strong {
+  color: var(--secondary-600);
+}
+.mp-balance-empty {
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  margin: 0;
+  max-width: 28rem;
+}
+.mp-legend {
+  color: var(--text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  gap: 0.3rem 1rem;
+  margin: 0;
+}
+.mp-legend span {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
+}
+.mp-legend i {
+  border-radius: 3px;
+  display: inline-block;
+  height: 9px;
+  width: 9px;
+}
+.mp-legend i.is-paid {
+  background: var(--accent-700);
+}
+.mp-legend i.is-ok {
+  background: var(--accent-400);
+}
+.mp-legend i.is-wait {
+  background: var(--warning);
+}
+.mp-buys-label {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  margin: 0.3rem 0 0;
+}
+
+/* Tabs: text with a rule under the open one. */
+.mp-tabs {
+  border-bottom: 1px solid var(--border-default);
+  border-top: 1px solid var(--border-default);
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  padding: 0 1.25rem;
+}
+.mp-tab {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 600;
+  gap: 0.45rem;
+  padding: 0.85rem 0.6rem 0.7rem;
+  white-space: nowrap;
+}
+.mp-tab:hover {
+  color: var(--text-primary);
+}
+.mp-tab[aria-selected='true'] {
+  border-bottom-color: var(--accent-700);
+  color: var(--text-primary);
+}
+.mp-tab:focus-visible {
+  outline: 2px solid var(--accent-700);
+  outline-offset: -2px;
+}
+.mp-tab-count {
+  background: var(--accent-700);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.72rem;
+  line-height: 1;
+  padding: 0.25rem 0.45rem;
+}
+.mp-tab-panel {
+  padding: 1.5rem 1.75rem 1.75rem;
+}
+.mp-project .mp-tab-panel > .panel {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.mp-project .mp-tab-panel > .panel + .panel {
+  border-top: 1px solid var(--border-default);
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+}
+/* The board's tabs sit straight on the page. */
+#rsBoard > .mp-tabbed > .mp-tabs {
+  padding: 0;
+  border-top: 0;
+  margin-top: 1.5rem;
+}
+#rsBoard > .mp-tabbed .mp-tab-panel {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.25rem 0 0;
+}
+#rsBoard > .mp-tabbed .mp-tab-panel[hidden] {
+  display: none;
+}
+
+/* Requests. */
+.mp-ask {
+  margin-bottom: 1.25rem;
+}
+.mp-list-head {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 1.5rem 0 0.5rem;
+}
+.mp-list-head:first-child {
+  margin-top: 0;
+}
+.mp-requests {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+}
+.mp-request {
+  background: var(--bg-primary, #fff);
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  padding: 1rem 1.15rem;
+}
+.mp-request.is-gpu {
+  border-left: 4px solid var(--accent-400);
+}
+.mp-request-head {
+  align-items: baseline;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+.mp-request-head .rs-request-title {
+  font-size: 1.02rem;
+}
+.mp-request-amount strong {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mp-request-meta {
+  color: var(--text-tertiary);
+  font-size: 0.85rem;
+  margin: 0;
+}
+.mp-request-buys {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+.mp-request-buys > span {
+  color: var(--text-secondary);
+}
+.mp-request-buys .or-buys {
+  flex: 1 1 18rem;
+  max-width: 24rem;
+}
+.mp-empty {
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Where a request is: stops on a line. */
+.mp-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0;
+  list-style: none;
+  margin: 0.75rem 0 0.15rem;
+  padding: 0;
+}
+.mp-track li {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 6.5rem;
+  padding: 0.6rem 0.75rem 0 0;
+  position: relative;
+}
+.mp-track li::before {
+  background: var(--border-default);
+  content: '';
+  height: 3px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.mp-track li::after {
+  background: var(--bg-primary, #fff);
+  border: 2px solid var(--border-strong, #b9c4bc);
+  border-radius: 50%;
+  content: '';
+  height: 9px;
+  left: 0;
+  position: absolute;
+  top: -5px;
+  width: 9px;
+}
+.mp-track li.is-done::before,
+.mp-track li.is-done::after {
+  background: var(--accent-700);
+  border-color: var(--accent-700);
+}
+.mp-track li.is-now::after {
+  background: var(--warning);
+  border-color: var(--warning);
+}
+.mp-track li.is-no::after {
+  background: var(--secondary-600);
+  border-color: var(--secondary-600);
+}
+.mp-track-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.mp-track li.is-later .mp-track-label,
+.mp-track li.is-off .mp-track-label {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+.mp-track-meta {
+  color: var(--text-tertiary);
+  font-size: 0.78rem;
+}
+
+/* Asking: two kinds, then their fields. */
+.mp-composer {
+  background: var(--bg-secondary, #f6f8f6);
+  border-radius: 12px;
+  display: grid;
+  gap: 1rem;
+  max-width: 44rem;
+  padding: 1.25rem;
+}
+.mp-composer h3 {
+  font-family: var(--font-display);
+  margin: 0;
+}
+.mp-choice {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mp-choice-item {
+  background: var(--bg-primary, #fff);
+  border: 1.5px solid var(--border-default);
+  border-radius: 10px;
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  text-align: left;
+}
+.mp-choice-item span {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.mp-choice-item[aria-checked='true'] {
+  border-color: var(--accent-700);
+  box-shadow: inset 0 0 0 1px var(--accent-700);
+}
+.mp-choice-item:focus-visible {
+  outline: 2px solid var(--accent-700);
+  outline-offset: 2px;
+}
+.mp-fields {
+  display: grid;
+  gap: 0.75rem;
+}
+.mp-fields[hidden] {
+  display: none;
+}
+.mp-fields-note,
+.mp-hint {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  margin: 0;
+}
+.mp-buys {
+  display: grid;
+  gap: 0.5rem;
+}
+.mp-buys:empty {
+  display: none;
+}
+
+/* Board: the project rows get a GPU column. */
+.rs-project-gpu {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  gap: 0.4rem;
+}
+
+@media (max-width: 720px) {
+  .mp-balances,
+  .mp-choice,
+  .or-buys {
+    grid-template-columns: 1fr;
+  }
+  .mp-balance + .mp-balance {
+    border-left: 0;
+    border-top: 1px solid var(--border-default);
+  }
+  .mp-project-head,
+  .mp-balance,
+  .mp-tab-panel {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  .or-buys {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Board: settings as a grid of labelled fields. */
+.or-settings {
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  align-items: end;
+}
+.or-settings .rs-inline {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.or-settings .rs-inline .form-input {
+  max-width: none;
+  width: 100%;
+}
+.or-settings > button {
+  justify-self: start;
+}
+.rs-total {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.rs-total .form-input {
+  max-width: 6rem;
+}
+
+.or-visibility {
+  border-left: 4px solid var(--warning);
+}
+.or-visibility.is-on {
+  border-left-color: var(--accent-700);
+}
+.or-visibility .panel-note {
+  margin: 0.35rem 0 0;
+}
+
+/* Who of a shared project used what: a quiet count under the balances. */
+.mp-split {
+  border-top: 1px solid var(--border-default);
+  padding: 1rem 1.75rem 1.2rem;
+}
+.mp-split h3 {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0;
+}
+.mp-split .mp-hint {
+  margin: 0.2rem 0 0.6rem;
+}
+.mp-split-table {
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+}
+.mp-split-table th,
+.mp-split-table td {
+  border-bottom: 1px solid var(--border-default);
+  padding: 0.45rem 0.75rem 0.45rem 0;
+  text-align: left;
+  vertical-align: top;
+}
+.mp-split-table thead th {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.mp-split-table tbody th {
+  font-weight: 600;
+}
+.mp-split-table tr:last-child > * {
+  border-bottom: 0;
+}
+.mp-split-sub {
+  color: var(--text-secondary);
+  display: block;
+  font-size: 0.8rem;
+}
+@media (max-width: 640px) {
+  .mp-split {
+    padding-inline: 1rem;
+  }
+}
+.rs-project-split {
+  flex: 1 0 100%;
+  font-size: 0.9rem;
+}
+.rs-project-split summary {
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.rs-project-split .mp-split {
+  border-top: 0;
+  padding: 0.4rem 0 0;
+}
+
+/* ── /mentee/ as a small app: its sections in a bar, then one at a time ── */
+.mh-nav {
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-default);
+  margin: -0.5rem 0 1.75rem;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.mh-nav ul {
+  display: flex;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  overflow-x: auto;
+  padding: 0.5rem 0;
+}
+.mh-nav a {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  display: inline-flex;
+  font-weight: 600;
+  gap: 0.45rem;
+  padding: 0.5rem 0.85rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.mh-nav a:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.mh-nav a.is-here {
+  background: var(--accent-50);
+  color: var(--accent-800);
+}
+.mh-nav a:focus-visible {
+  outline: 2px solid var(--accent-700);
+  outline-offset: 2px;
+}
+.mh-body {
+  display: grid;
+  gap: 1.5rem;
+}
+.mh-lede {
+  color: var(--text-secondary);
+  margin: 0.3rem 0 0;
+  max-width: 40rem;
+}
+.mh-hint {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0.5rem;
+}
+.mh-empty {
+  color: var(--text-secondary);
+  padding: 1.5rem 0;
+}
+.mh-section-head {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+}
+.mh-section-head h2,
+.mh-hello h2 {
+  font-family: var(--font-display);
+  margin: 0;
+}
+
+/* Overview: the projects as two or three figures each, then where to go. */
+.mh-hello h2 {
+  font-size: 1.9rem;
+}
+.mh-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 1.1rem;
+  padding: 1.4rem 1.75rem;
+}
+.mh-card-head h3 {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  margin: 0.15rem 0 0.3rem;
+}
+.mh-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 3rem;
+  margin: 0;
+}
+.mh-figures dt {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.mh-figures dd {
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  margin: 0.15rem 0 0;
+}
+.mh-figures dd.mh-sub {
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+.mh-card-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+}
+.mh-card-links a {
+  color: var(--accent-700);
+  font-weight: 600;
+}
+.mh-cluster + .mh-cluster {
+  border-top: 1px solid var(--border-default);
+  padding-top: 1.5rem;
+}
+.or-step-more {
+  font-size: 0.88rem;
+  margin: 0.75rem 0 0;
+}
+.or-ref .or-guide-links {
+  list-style: none;
+  padding-left: 0;
+}
+.or-guide-links {
+  display: grid;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── The Compute Cluster guide: pages, the page, its outline ── */
+.cg-layout {
+  align-items: start;
+  display: grid;
+  gap: 2.5rem;
+  grid-template-columns: 13rem minmax(0, 42rem) 11rem;
+}
+.cg-nav,
+.cg-outline {
+  font-size: 0.9rem;
+  position: sticky;
+  top: 4.5rem;
+}
+.cg-nav-title {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin: 0 0 0.6rem;
+}
+.cg-nav ol,
+.cg-outline ul {
+  display: grid;
+  gap: 0.1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cg-nav a,
+.cg-outline a {
+  border-left: 2px solid var(--border-default);
+  color: var(--text-secondary);
+  display: block;
+  line-height: 1.35;
+  padding: 0.35rem 0 0.35rem 0.8rem;
+  text-decoration: none;
+}
+.cg-nav a:hover,
+.cg-outline a:hover {
+  color: var(--text-primary);
+}
+.cg-nav a.is-here {
+  border-left-color: var(--accent-700);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.cg-title {
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  line-height: 1.15;
+  margin: 0 0 1rem;
+}
+.cg-title:focus {
+  outline: none;
+}
+.cg-body {
+  font-size: 1.02rem;
+  line-height: 1.65;
+}
+.cg-body h2 {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  margin: 2rem 0 0.5rem;
+  scroll-margin-top: 5rem;
+}
+.cg-body h3 {
+  font-size: 1.05rem;
+  margin: 1.5rem 0 0.4rem;
+}
+.cg-body p,
+.cg-body ul,
+.cg-body ol {
+  margin: 0 0 0.9rem;
+}
+.cg-body li + li {
+  margin-top: 0.3rem;
+}
+.cg-body a {
+  color: var(--accent-700);
+}
+.cg-body code {
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.1em 0.35em;
+}
+.cg-code {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  margin: 0 0 1rem;
+  overflow-x: auto;
+  padding: 0.85rem 1rem;
+}
+.cg-code code {
+  background: none;
+  padding: 0;
+}
+.cg-note {
+  background: var(--accent-50);
+  border-left: 3px solid var(--accent-700);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+}
+.cg-note p {
+  margin: 0;
+}
+.cg-table {
+  border-collapse: collapse;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 1rem;
+  width: 100%;
+}
+.cg-table th,
+.cg-table td {
+  border-bottom: 1px solid var(--border-default);
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  text-align: left;
+}
+.cg-table thead th {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+.cg-pager {
+  border-top: 1px solid var(--border-default);
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
+}
+.cg-pager a {
+  color: var(--text-primary);
+  display: grid;
+  font-weight: 600;
+  gap: 0.15rem;
+  text-decoration: none;
+}
+.cg-pager a span {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+.cg-pager a:hover {
+  color: var(--accent-700);
+}
+.cg-next {
+  text-align: right;
+}
+@media (max-width: 1100px) {
+  .cg-layout {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+  .cg-outline {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .cg-layout {
+    gap: 1.5rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cg-nav {
+    position: static;
+  }
+}
+
+/* ── Time polls on /mentee/ ── */
+.mh-polls {
+  border-top: 1px solid var(--border-default);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mh-poll {
+  align-items: center;
+  border-bottom: 1px solid var(--border-default);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+.mh-poll-open {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  flex: 1;
+  font: inherit;
+  gap: 0.15rem;
+  padding: 0.9rem 0;
+  text-align: left;
+}
+.mh-poll-open:hover strong {
+  color: var(--accent-700);
+  text-decoration: underline;
+}
+.mh-poll-meta {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+.mh-poll-form {
+  display: grid;
+  gap: 1rem;
+  max-width: 36rem;
+}
+.mh-poll-form h2 {
+  font-family: var(--font-display);
+  margin: 0;
+}
+.mh-field {
+  border: 0;
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+}
+.mh-field > span,
+.mh-field > legend {
+  font-weight: 600;
+  padding: 0;
+}
+.mh-slots {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.mh-slot {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.mh-poll-view {
+  display: grid;
+  gap: 1.25rem;
+}
+.mh-back {
+  justify-self: start;
+}
+.mh-chosen {
+  background: var(--accent-50);
+  border-radius: var(--radius-sm);
+  margin: 0;
+  padding: 0.75rem 1rem;
+}
+.mh-share label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+.mh-share-row {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 36rem;
+}
+.mh-share-row input {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+.mh-slot .form-input {
+  flex: 0 1 11rem;
+  width: auto;
+}
+.mh-field > .btn {
+  justify-self: start;
+}
+
+/* Tools: a grid to choose from, each opening on its own page. */
+.mh-tools {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mh-tools a {
+  align-content: start;
+  background: var(--card-bg);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius);
+  color: inherit;
+  display: grid;
+  gap: 0.35rem;
+  height: 100%;
+  padding: 1.1rem 1.25rem;
+  text-decoration: none;
+}
+.mh-tools a:hover {
+  border-color: var(--accent-700);
+}
+.mh-tools a:hover strong {
+  color: var(--accent-700);
+}
+.mh-tools a:focus-visible {
+  outline: 2px solid var(--accent-700);
+  outline-offset: 2px;
+}
+.mh-tools strong {
+  font-size: 1.05rem;
+}
+.mh-tools span {
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.mh-tool-state {
+  color: var(--accent-800);
+  font-size: 0.82rem;
+  font-style: normal;
+  font-weight: 600;
+}
+.mh-tool {
+  display: grid;
+  gap: 1rem;
+}
+.mh-tool > .rs-service {
+  max-width: 40rem;
+}
+/* On its own page the tool's name is the page's title already. */
+.mh-tool > .rs-service > h3 {
+  display: none;
+}
+
+/* ── /app/resources/: the direttivo's side of the mentee area ── */
+.rb-summary {
+  background: var(--card-bg);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  padding: 1.4rem 1.75rem 1.25rem;
+}
+.rb-summary-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  justify-content: space-between;
+}
+.rb-summary-head h2 {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  margin: 0;
+}
+.rb-summary-head p {
+  color: var(--text-secondary);
+  margin: 0;
+}
+.rb-summary-head a {
+  color: var(--accent-700);
+  font-weight: 600;
+}
+.rb-bar {
+  height: 12px;
+}
+.rs-bar-part.is-approved {
+  background: var(--accent-400);
+}
+.rs-bar-part.is-gpu {
+  background: var(--accent-800);
+  opacity: 0.55;
+}
+.rb-figures {
+  display: grid;
+  gap: 1rem 2rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+}
+.rb-figures > div {
+  border-left: 3px solid var(--border-default);
+  padding-left: 0.75rem;
+}
+.rb-figures > .is-paid {
+  border-left-color: var(--accent-700);
+}
+.rb-figures > .is-approved {
+  border-left-color: var(--accent-400);
+}
+.rb-figures > .is-gpu {
+  border-left-color: rgba(0, 107, 60, 0.45);
+}
+.rb-figures > .is-wait {
+  border-left-color: var(--warning);
+}
+.rb-figures dt {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.rb-figures dd {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+  margin: 0.1rem 0 0;
+}
+.rb-figures dd.rb-sub {
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+.rb-figures > .is-over dd:not(.rb-sub) {
+  color: var(--secondary-600);
+}
+.rb-panel {
+  margin-bottom: 1.25rem;
+}
+.rb-group + .rb-group {
+  border-top: 1px solid var(--border-default);
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+}
+.rb-group h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+.rb-note {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  margin: 0.2rem 0 0.75rem;
+}
+.rb-done {
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Projects: a line each, opened in place. */
+.rb-project-cols,
+.rb-project-row,
+.rb-cluster-row {
+  align-items: center;
+  display: grid;
+  gap: 0.5rem 1.25rem;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.6fr) minmax(0, 1.5fr) 4rem;
+}
+.rb-cluster-row {
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.6fr) auto;
+}
+.rb-project-cols {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0 0.5rem 0.4rem 1.6rem;
+}
+.rb-projects {
+  border-top: 1px solid var(--border-default);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rb-project {
+  border-bottom: 1px solid var(--border-default);
+}
+.rb-project.is-ended {
+  opacity: 0.7;
+}
+.rb-project summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.8rem 0.5rem 0.8rem 1.6rem;
+  position: relative;
+}
+.rb-project summary::-webkit-details-marker {
+  display: none;
+}
+.rb-project summary::before {
+  color: var(--text-secondary);
+  content: '›';
+  font-size: 1.1rem;
+  left: 0.4rem;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: transform 0.15s var(--ease, ease);
+}
+.rb-project details[open] > summary::before {
+  transform: translateY(-50%) rotate(90deg);
+}
+.rb-project summary:hover {
+  background: var(--bg-tertiary);
+}
+.rb-project summary:focus-visible {
+  outline: 2px solid var(--accent-700);
+  outline-offset: -2px;
+}
+.rb-project-name {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.rb-project-name span {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rb-project-money {
+  align-items: center;
+  display: flex;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  gap: 0.6rem;
+}
+.rb-project-money .rs-mini-bar {
+  flex: 1 1 5rem;
+}
+.rb-project-money > span:last-child {
+  white-space: nowrap;
+}
+.rb-project-gpu {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+  gap: 0.4rem;
+}
+.rb-project-wait {
+  text-align: right;
+}
+.rb-project-body {
+  display: grid;
+  gap: 1rem;
+  padding: 0.25rem 0.5rem 1.25rem 1.6rem;
+}
+.rb-project-body h4 {
+  font-size: 0.95rem;
+  margin: 0.5rem 0 0;
+}
+.rb-project-body .mp-split {
+  border: 0;
+  padding: 0;
+}
+.rb-project-acts {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+}
+.rb-cap {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+}
+.rb-cap label {
+  align-items: center;
+  color: var(--text-secondary);
+  display: flex;
+  font-size: 0.88rem;
+  gap: 0.5rem;
+}
+.rb-view {
+  align-items: center;
+  color: var(--text-secondary);
+  display: inline-flex;
+  font-size: 0.88rem;
+  gap: 0.4rem;
+}
+
+/* The cluster tab: checkers and pings side by side when there is room. */
+.rb-two {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rb-two > .rb-panel {
+  margin: 0 0 1.25rem;
+}
+/* Narrower here: the username and the name, then the project and the dates. */
+.rb-two .or-account {
+  align-items: center;
+  display: grid;
+  gap: 0.15rem 0.75rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.rb-two .or-account > code {
+  grid-row: 1 / span 3;
+}
+.rb-two .or-account > span:nth-of-type(2),
+.rb-two .or-account > span:nth-of-type(3) {
+  font-size: 0.82rem;
+  grid-column: 2;
+  text-align: left;
+}
+.rb-two .or-account > button {
+  grid-column: 3;
+  grid-row: 1 / span 3;
+}
+.or-visibility .or-status {
+  margin: 0.5rem 0 0;
+}
+
+/* Tools. */
+.rb-tools {
+  border-top: 1px solid var(--border-default);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rb-tool {
+  align-items: center;
+  border-bottom: 1px solid var(--border-default);
+  display: grid;
+  gap: 0.5rem 1.25rem;
+  grid-template-columns: minmax(0, 1fr) auto 4.5rem;
+  padding: 0.8rem 0;
+}
+.rb-tool.is-off .rb-tool-name {
+  opacity: 0.6;
+}
+.rb-tool-name {
+  display: grid;
+  gap: 0.1rem;
+}
+.rb-tool-name span {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.rb-tool-state {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 900px) {
+  .rb-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rb-project-cols {
+    display: none;
+  }
+  .rb-project-row,
+  .rb-cluster-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rb-project-money {
+    grid-column: 1 / -1;
+  }
+  .rb-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rb-summary {
+    padding: 1.1rem 1rem;
+  }
+}
+.rb-reqs {
+  border-top: 1px solid var(--border-default);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rb-reqs li {
+  align-items: center;
+  border-bottom: 1px solid var(--border-default);
+  display: grid;
+  font-size: 0.9rem;
+  gap: 0.25rem 1rem;
+  grid-template-columns: minmax(0, 1fr) auto 5rem auto auto;
+  padding: 0.5rem 0;
+}
+.rb-req-by {
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+.rb-req-amount {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.rb-reqs .rs-pill {
+  justify-self: start;
+}
+@media (max-width: 640px) {
+  .rb-reqs li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+/* /app/resources/, Guide: the guide's editor, the text beside the page. */
+.ge-layout {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: 13rem minmax(0, 1fr);
+}
+.ge-pages {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+.ge-pages li {
+  align-items: center;
+  display: grid;
+  gap: 0.1rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.ge-page {
+  background: none;
+  border: 0;
+  border-left: 2px solid var(--border-default);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+}
+.ge-page:hover {
+  color: var(--text-primary);
+}
+.ge-page.is-here {
+  border-left-color: var(--accent-700);
+  color: var(--accent-800);
+  font-weight: 600;
+}
+.ge-move {
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 0.8rem;
+  padding: 0.2rem 0.35rem;
+}
+.ge-move:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.ge-move:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+.ge-main {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.ge-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+}
+.ge-status {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  margin: 0;
+}
+.ge-status strong {
+  color: var(--warning-text, #8a5a00);
+}
+.ge-acts {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.ge-view {
+  color: var(--accent-700);
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin-right: 0.5rem;
+}
+.ge-delete:not(:disabled):hover {
+  border-color: var(--secondary-600);
+  color: var(--secondary-600);
+}
+.ge-panes {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ge-pane {
+  display: grid;
+  gap: 0.4rem;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+}
+.ge-pane-title {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin: 0;
+}
+textarea.form-input.ge-text {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.85rem;
+  line-height: 1.55;
+  min-height: 34rem;
+  resize: vertical;
+  tab-size: 2;
+  width: 100%;
+}
+.ge-preview {
+  background: var(--bg-primary, #fff);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius);
+  max-height: 40rem;
+  overflow: auto;
+  padding: 1rem 1.25rem;
+}
+.ge-preview .cg-title {
+  margin-top: 0;
+}
+.ge-help summary {
+  color: var(--accent-700);
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.ge-help dl {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0;
+}
+.ge-help dl > div {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+}
+.ge-help dt code,
+.ge-help dd code {
+  font-size: 0.82rem;
+}
+.ge-help dd {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+  margin: 0;
+}
+@media (max-width: 1100px) {
+  .ge-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  textarea.form-input.ge-text {
+    min-height: 22rem;
+  }
+  .ge-preview {
+    max-height: 32rem;
+  }
+}
+@media (max-width: 760px) {
+  .ge-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ge-help dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.1rem;
+  }
+}
+
+/* /app/resources/, Checker test: the direttivo's own test project. */
+.rb-test-step {
+  border-top: 1px solid var(--border-default);
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  padding: 1.1rem 0;
+}
+.rb-test-step > * {
+  max-width: 100%;
+}
+.rb-test-step .or-code-wrap,
+.rb-test-step .or-usage {
+  justify-self: stretch;
+}
+.rb-test-step h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+.rb-test-step .rb-note {
+  margin: 0;
+}

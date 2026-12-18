@@ -1091,6 +1091,18 @@ create table if not exists resource_caps (
   updated_at timestamptz not null default now()
 );
 
+-- The Compute Cluster guide as the direttivo edits it on /app/resources/
+-- (server/cluster-guide.js, server/resources.js). Empty: the guide is the
+-- Markdown files of data/cluster-guide/; the first edit copies them here.
+create table if not exists cluster_guide_pages (
+  slug text primary key,
+  position integer not null default 0,
+  body text not null,
+  updated_by uuid,
+  updated_by_name text,
+  updated_at timestamptz not null default now()
+);
+
 -- What a mentee asks for, and who decided what. status:
 --   mentor     waiting for one of the project's mentors
 --   board      approved by the mentor, waiting for the direttivo
@@ -1126,6 +1138,11 @@ create table if not exists resource_requests (
 );
 create index if not exists resource_requests_match on resource_requests (match_id, created_at);
 create index if not exists resource_requests_by on resource_requests (requested_by, created_at);
+-- A project's GPU budget on the Compute Cluster given by the direttivo
+-- straight from the GPU pool (server/resources.js, setGpu): on top of what
+-- its approved GPU requests add. Not part of the cap.
+alter table resource_caps add column if not exists gpu_cents integer check (gpu_cents >= 0);
+
 -- The project it counts against (resource_caps); match_id stays the pair of
 -- the mentee who asked.
 alter table resource_requests add column if not exists project_key text;
@@ -1200,4 +1217,105 @@ alter table resource_access add column if not exists match_id uuid;
 alter table resource_access add column if not exists mentor_by uuid;
 alter table resource_access add column if not exists mentor_name text;
 alter table resource_access add column if not exists mentor_at timestamptz;
+
+-- ── ORFEO GPU hours (server/orfeo.js) ───────────────────────────────────────
+
+-- The association's email address a mentee writes to ORFEO from, to ask for
+-- their account: a service with "Request access", given by the direttivo
+-- (resource_access, decided_note: the address). Shown in the ORFEO guide of
+-- /mentee/, not among the tools.
+insert into resource_services (key, name, description, how, access, mentees_only, position)
+values
+  ('ais4i_email', 'AI Safety for Italy email',
+   'An address of the association. ORFEO gives accounts to people writing from an institution: write to them from this one.',
+   'Request it: we create it and write you the address and how to sign in.', true, true, 3)
+on conflict (key) do nothing;
+
+-- A request for ORFEO GPU hours (category 'orfeo'): which GPU and how many
+-- hours; its amount is hours × the GPU's price, fixed when asked.
+alter table resource_requests add column if not exists gpu_type text;
+alter table resource_requests add column if not exists gpu_hours numeric(10, 2);
+
+-- The ORFEO usernames the monitor watches, each one mentee's on one project.
+-- A mentee adds theirs on /mentee/ (pending); the direttivo confirms it
+-- (active) before the monitor reads its jobs, or removes it. token_hash: the
+-- sha256 of the token the mentee's checker (ais4i-orfeo) reads its hours with.
+create table if not exists orfeo_accounts (
+  username text primary key,
+  resource_user_id uuid not null references resource_users(id) on delete cascade,
+  person_key text not null,
+  project_key text not null,
+  status text not null default 'pending' check (status in ('pending', 'active', 'removed')),
+  token_hash text,
+  decided_name text,
+  decided_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists orfeo_accounts_one_per_person
+  on orfeo_accounts (resource_user_id) where status <> 'removed';
+create unique index if not exists orfeo_accounts_token on orfeo_accounts (token_hash);
+
+-- The jobs of those usernames, as the monitor on ORFEO last saw them (sacct):
+-- never their names, paths or command lines. project_key: the project the
+-- username was on when the job first came in.
+create table if not exists orfeo_jobs (
+  job_id text primary key,
+  username text not null,
+  project_key text not null,
+  partition text,
+  gpu_type text,
+  gpus integer not null default 0,
+  cpus integer not null default 0,
+  state text not null,
+  qos text,
+  submit_at timestamptz,
+  start_at timestamptz,
+  end_at timestamptz,
+  elapsed_s integer not null default 0,
+  timelimit_s integer,
+  updated_at timestamptz not null default now()
+);
+create index if not exists orfeo_jobs_project on orfeo_jobs (project_key, gpu_type);
+
+-- The pings sent, once each: a project's GPU type reaching a level (warn,
+-- risk, over, unapproved) for the hours approved at the time (mark), or a
+-- ping the direttivo sent by hand (kind 'manual').
+create table if not exists orfeo_alerts (
+  id uuid primary key default gen_random_uuid(),
+  project_key text not null,
+  gpu_type text not null default '',
+  kind text not null,
+  mark text not null default '',
+  detail jsonb,
+  sent_to integer not null default 0,
+  created_by_name text,
+  created_at timestamptz not null default now()
+);
+-- The checker's token of each mentee: made on /mentee/, it stands for that
+-- mentee on that project. Installing the checker on ORFEO tells us their ORFEO
+-- username with it (orfeo_accounts): nobody has to type it.
+create table if not exists orfeo_tokens (
+  resource_user_id uuid primary key references resource_users(id) on delete cascade,
+  project_key text not null,
+  person_key text not null,
+  token_hash text not null unique,
+  created_at timestamptz not null default now()
+);
+alter table orfeo_accounts add column if not exists installed_at timestamptz;
+alter table orfeo_accounts add column if not exists last_seen_at timestamptz;
+alter table orfeo_accounts add column if not exists checker_version text;
+
+-- The jobs the mentee's checker (ais4i-orfeo sbatch) submitted and declared:
+-- a GPU job the monitor sees without one went round the checker.
+create table if not exists orfeo_declared (
+  job_id text primary key,
+  username text not null,
+  gpu_type text,
+  gpus integer not null default 0,
+  minutes integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists orfeo_alerts_once
+  on orfeo_alerts (project_key, gpu_type, kind, mark) where kind <> 'manual';
 `;

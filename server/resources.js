@@ -3,7 +3,7 @@
 //
 // Nothing is handed to the projects. A project is the pairs of the board's
 // projects track (crm_matches) with the same lead mentor: its mentees share
-// one cap, $500 unless the direttivo sets another (resource_caps). A mentee
+// one cap, €500 unless the direttivo sets another (resource_caps). A mentee
 // asks, one of its mentors decides, and the direttivo buys or reimburses
 // centrally. Career orientation pairs have no budget. Two sides:
 //
@@ -39,9 +39,12 @@ const audit = require('./crm/audit');
 const crm = require('./crm/crypto');
 const mentorship = require('./crm/mentorship');
 const menteeAuth = require('./mentee-auth');
+const orfeo = require('./orfeo');
+const guideLib = require('./cluster-guide');
 
 const CATEGORIES = [
-  { key: 'compute', label: 'Compute (GPU, cloud)', board: true },
+  { key: 'orfeo', label: 'GPU budget on the Compute Cluster', board: true },
+  { key: 'compute', label: 'Other compute (cloud GPU)', board: true },
   { key: 'ai_api', label: 'Claude / AI API credits', board: true },
   { key: 'software', label: 'Software and subscriptions' },
   { key: 'data', label: 'Data and datasets' },
@@ -53,7 +56,7 @@ const BOARD_CATEGORIES = CATEGORIES.filter((c) => c.board).map((c) => c.key);
 
 const DEFAULT_CAP_CENTS = 50000;
 const DEFAULT_TOTAL_CENTS = 750000;
-const MAX_AMOUNT_CENTS = 1000000; // $10,000 for one request
+const MAX_AMOUNT_CENTS = 1000000; // €10,000 for one request
 const MAX_CAP_CENTS = 10000000;
 const MAX_PER_DAY = 20; // requests one person may make in 24 hours
 const LIMITS = { title: 200, reason: 4000, link: 500, note: 1000 };
@@ -77,14 +80,13 @@ function text(value, label, max, required) {
   return s;
 }
 
-/** Dollars (a number or "12.50") to cents, within 1 cent and `max`. */
+/** Euros (a number or "12.50") to cents, within 1 cent and `max`. */
 function cents(value, label, max, { zero = false } = {}) {
   const s = String(value == null ? '' : value)
     .trim()
-    .replace(/^\$/, '')
+    .replace(/^[€$]\s*|\s*€$/g, '')
     .replace(/,/g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(s))
-    throw new HttpError(400, `${label}: enter an amount in dollars`);
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) throw new HttpError(400, `${label}: enter an amount in euros`);
   const n = Math.round(Number(s) * 100);
   if ((!zero && n < 1) || n > max) throw new HttpError(400, `${label} is out of range`);
   return n;
@@ -104,25 +106,74 @@ function checkId(id, what = 'request') {
   return String(id);
 }
 
+/** Cents as euros, for the messages: €12, €12.50. */
+function eur(c) {
+  return `€${c % 100 ? (c / 100).toFixed(2) : c / 100}`;
+}
+
 /** The audit trail names someone of /mentee/ as such. */
 function actorOf(mentee) {
   return { id: mentee.id, name: `${mentee.name} (mentee page)` };
 }
 
-async function settings() {
-  const { rows } = await db.query('select value from app_settings where key = $1', [SETTINGS_KEY]);
+async function settings(conn = db) {
+  const { rows } = await conn.query('select value from app_settings where key = $1', [
+    SETTINGS_KEY,
+  ]);
   const value = (rows[0] && rows[0].value) || {};
   return {
     totalCents: Number.isInteger(value.totalCents) ? value.totalCents : DEFAULT_TOTAL_CENTS,
+    // The part of the total kept for the Compute Cluster: the GPU budgets of
+    // the projects come out of it, not out of their caps.
+    gpuPoolCents: Number.isInteger(value.gpuPoolCents) ? value.gpuPoolCents : 0,
+    // Every project's budget unless the direttivo sets it apart (resource_caps).
+    defaultCapCents: Number.isInteger(value.defaultCapCents)
+      ? value.defaultCapCents
+      : DEFAULT_CAP_CENTS,
   };
 }
 
-/** The sums of a project's requests, in cents. */
-function totals(requests, capCents) {
+/** What a project's requests hold of its budget: waiting for the direttivo, approved, paid. */
+async function committedOf(conn, projectKey) {
+  const { rows } = await conn.query(
+    `select coalesce(sum(amount_cents), 0)::int as n from resource_requests
+     where project_key = $1 and status in ('board', 'approved', 'paid')`,
+    [projectKey]
+  );
+  return rows[0].n;
+}
+
+/** Changes to the GPU pool, and what is given from it, one at a time. */
+function lockPool(tx) {
+  return tx.query("select pg_advisory_xact_lock(hashtext('resources-gpu-pool'))");
+}
+
+/**
+ * The GPU pool given out: every project's GPU budget (given straight, plus
+ * approved GPU requests), and what is left to give. `tx` to read it inside
+ * a transaction that holds the settings row.
+ */
+async function gpuPool(conn = db) {
+  const conf = await settings(conn);
+  const { rows } = await conn.query(
+    `select
+       (select coalesce(sum(gpu_cents), 0) from resource_caps)::int as given,
+       (select coalesce(sum(amount_cents), 0) from resource_requests
+         where category = 'orfeo' and status in ('approved', 'paid'))::int as granted`
+  );
+  const allocated = rows[0].given + rows[0].granted;
+  return { pool: conf.gpuPoolCents, allocated, left: conf.gpuPoolCents - allocated };
+}
+
+/**
+ * The sums of a project's budget, in cents: one account for everything,
+ * GPU time included (asked, or given straight by the direttivo).
+ */
+function totals(requests, capCents, givenCents = 0) {
   const sum = (statuses) =>
     requests.filter((r) => statuses.includes(r.status)).reduce((n, r) => n + r.amount_cents, 0);
   const paid = sum(['paid']);
-  const approved = sum(['approved']);
+  const approved = sum(['approved']) + givenCents;
   const waiting = sum(OPEN);
   return { cap: capCents, paid, approved, waiting, left: capCents - paid - approved - waiting };
 }
@@ -141,6 +192,8 @@ function shapeRequest(r, can = {}, people = null) {
     amount: r.amount_cents,
     reason: r.reason,
     link: r.link,
+    gpuType: r.gpu_type || null,
+    gpuHours: r.gpu_hours == null ? null : Number(r.gpu_hours),
     status: r.status,
     createdAt: r.created_at,
     needsBoard: BOARD_CATEGORIES.includes(r.category),
@@ -159,7 +212,7 @@ function nameOf(people, kind, key) {
 
 /** A project as both pages show it, `requests` already shaped. */
 function shapeProject(project, people, requestsRaw, requests, extra = {}) {
-  const cap = project.cap_cents == null ? DEFAULT_CAP_CENTS : project.cap_cents;
+  const cap = project.cap_cents;
   // Its pairs now; when all have ended, the last it had.
   const live = project.matches.filter((m) => m.status === 'active');
   const shown = live.length ? live : project.matches;
@@ -175,9 +228,59 @@ function shapeProject(project, people, requestsRaw, requests, extra = {}) {
     active: live.length > 0,
     mentees,
     mentors,
-    totals: totals(requestsRaw, cap),
+    totals: totals(requestsRaw, cap, project.gpu_cents || 0),
+    byPerson: byPerson(shown, people, requestsRaw, extra.orfeo),
     requests,
     ...extra,
+  };
+}
+
+/**
+ * Who of the project used what of its one budget: per mentee, the expenses
+ * approved or paid, those still waiting, and the GPU budget they asked for on
+ * the Compute Cluster (what they ran there is in `orfeo.people`). A count, not a
+ * cap: the budget stays the project's.
+ */
+function byPerson(matches, people, requestsRaw, usage) {
+  const ran = (usage && usage.people) || [];
+  const keys = [
+    ...new Set([
+      ...matches.map((m) => m.mentee_key),
+      ...requestsRaw.map((r) => r.requester_key),
+      ...ran.map((c) => c.personKey).filter(Boolean),
+    ]),
+  ];
+  const rows = keys.map((key) => {
+    const mine = requestsRaw.filter((r) => r.requester_key === key);
+    const sum = (test) => mine.filter(test).reduce((n, r) => n + r.amount_cents, 0);
+    const done = (r) => ['approved', 'paid'].includes(r.status);
+    return {
+      name: nameOf(people, 'mentee', key),
+      spent: sum((r) => r.category !== 'orfeo' && done(r)),
+      waiting: sum((r) => r.category !== 'orfeo' && OPEN.includes(r.status)),
+      gpu: sum((r) => r.category === 'orfeo' && done(r)),
+      // Their usernames' jobs on the Compute Cluster, when it is shown.
+      cluster: usage ? clusterOf(ran.filter((c) => c.personKey === key)) : null,
+    };
+  });
+  // A username nobody on the board stands for: its jobs still count.
+  for (const c of ran.filter((x) => !x.personKey)) {
+    rows.push({ name: c.username, spent: 0, waiting: 0, gpu: 0, cluster: clusterOf([c]) });
+  }
+  return rows;
+}
+
+/** One person's GPU time, over their usernames (one, normally). */
+function clusterOf(list) {
+  if (!list.length) return null;
+  const hours = {};
+  for (const c of list)
+    for (const [k, n] of Object.entries(c.hours)) hours[k] = (hours[k] || 0) + n;
+  return {
+    usernames: list.map((c) => c.username),
+    usedCents: list.reduce((n, c) => n + c.usedCents, 0),
+    running: list.reduce((n, c) => n + c.running, 0),
+    hours,
   };
 }
 
@@ -193,14 +296,15 @@ async function requestsOf(projectKeys) {
   return rows;
 }
 
-/** The caps the direttivo set, by project. */
+/** The caps the direttivo set, and the GPU budget given straight, by project. */
 async function capsOf(projectKeys) {
   if (!projectKeys.length) return new Map();
   const { rows } = await db.query(
-    'select project_key, cap_cents from resource_caps where project_key = any($1::text[])',
+    `select project_key, cap_cents, coalesce(gpu_cents, 0)::int as gpu_cents
+     from resource_caps where project_key = any($1::text[])`,
     [projectKeys]
   );
-  return new Map(rows.map((r) => [r.project_key, r.cap_cents]));
+  return new Map(rows.map((r) => [r.project_key, r]));
 }
 
 /**
@@ -214,11 +318,17 @@ async function groupProjects(matches) {
     if (!byKey.has(m.mentor_key)) byKey.set(m.mentor_key, { key: m.mentor_key, matches: [] });
     byKey.get(m.mentor_key).matches.push(m);
   }
-  const caps = await capsOf([...byKey.keys()]);
-  return [...byKey.values()].map((p) => ({
-    ...p,
-    cap_cents: caps.has(p.key) ? caps.get(p.key) : null,
-  }));
+  const [caps, conf] = await Promise.all([capsOf([...byKey.keys()]), settings()]);
+  return [...byKey.values()].map((p) => {
+    const c = caps.get(p.key) || {};
+    return {
+      ...p,
+      // Without a cap of its own, the default of Settings.
+      cap_cents: c.cap_cents == null ? conf.defaultCapCents : c.cap_cents,
+      custom_cap: c.cap_cents != null,
+      gpu_cents: c.gpu_cents || 0,
+    };
+  });
 }
 
 /** Everyone a page names: the projects' people and who asked. */
@@ -309,11 +419,21 @@ function checkProject(key) {
 async function menteeView(mentee) {
   const { keys, matches, projects } = await projectsOf(mentee);
   const raw = await requestsOf(projects.map((p) => p.key));
-  const [people, services, accessToDecide] = await Promise.all([
+  const [people, services, accessToDecide, orfeoConf, myOrfeo] = await Promise.all([
     mentorship.peopleOf(peopleKeys(projects, raw)),
     servicesFor(mentee, matches),
     accessForMentor(mentee, matches),
+    orfeo.settings(),
+    orfeo.mineOf(mentee),
   ]);
+  // ORFEO hidden: no tab, no GPU requests, no email to ask ORFEO with.
+  const gpu = orfeoConf.visible;
+  const usage = gpu
+    ? await orfeo.usageOf(
+        projects.map((p) => p.key),
+        orfeoConf
+      )
+    : new Map();
   return {
     me: {
       name: mentee.name,
@@ -322,8 +442,9 @@ async function menteeView(mentee) {
       email: mentee.email || '',
       test: Boolean(mentee.testKey),
     },
-    categories: CATEGORIES,
-    services,
+    categories: gpu ? CATEGORIES : CATEGORIES.filter((c) => c.key !== 'orfeo'),
+    services: gpu ? services : services.filter((sv) => sv.key !== 'ais4i_email'),
+    orfeo: gpu ? { ...orfeo.publicSettings(orfeoConf), mine: myOrfeo } : null,
     // Paired on the board, if on no project (career orientation).
     paired: matches.length > 0,
     accessToDecide,
@@ -342,6 +463,7 @@ async function menteeView(mentee) {
       return shapeProject(p, people, mine, requests, {
         role: p.asMentee ? 'mentee' : 'mentor',
         canRequest: p.asMentee,
+        orfeo: usage.get(p.key) || null,
       });
     }),
   };
@@ -355,10 +477,18 @@ async function createRequest(mentee, body = {}) {
   if (!project || !project.asMentee) throw new HttpError(403, 'This is not your project');
   // Their own pair in it: who asked, for the record.
   const pair = project.matches.find((m) => keys.includes(m.mentee_key));
-  const title = text(body.title, 'What you need', LIMITS.title, true);
   const category = String(body.category || '');
   if (!CATEGORY_KEYS.includes(category)) throw new HttpError(400, 'Pick a kind of expense');
+  if (category === 'orfeo' && !(await orfeo.settings()).visible) {
+    throw new HttpError(400, 'GPU time on the Compute Cluster is not open yet');
+  }
+  // ORFEO: a budget in euros, spent by any GPU at its price an hour.
+  const gpu = category === 'orfeo';
+  const title = gpu
+    ? text(body.title, 'What you need', LIMITS.title, false) || 'GPU budget on the Compute Cluster'
+    : text(body.title, 'What you need', LIMITS.title, true);
   const amount = cents(body.amount, 'Amount', MAX_AMOUNT_CENTS);
+  if (amount > MAX_AMOUNT_CENTS) throw new HttpError(400, 'Amount is out of range');
   const reason = text(body.reason, 'Why', LIMITS.reason, true);
   const link = cleanLink(body.link);
 
@@ -428,16 +558,14 @@ async function mentorDecide(mentee, id, body = {}) {
         [r.project_key]
       );
       const { rows: caps } = await tx.query(
-        'select cap_cents from resource_caps where project_key = $1 for update',
+        'select cap_cents, coalesce(gpu_cents, 0)::int as gpu from resource_caps where project_key = $1 for update',
         [r.project_key]
       );
-      const { rows: sums } = await tx.query(
-        `select coalesce(sum(amount_cents), 0)::int as committed from resource_requests
-         where project_key = $1 and status in ('board', 'approved', 'paid')`,
-        [r.project_key]
-      );
-      const cap = caps[0].cap_cents == null ? DEFAULT_CAP_CENTS : caps[0].cap_cents;
-      const over = sums[0].committed + r.amount_cents > cap;
+      const committed = await committedOf(tx, r.project_key);
+      const cap =
+        caps[0].cap_cents == null ? (await settings(tx)).defaultCapCents : caps[0].cap_cents;
+      // One account: GPU time too (and a GPU budget always goes to the direttivo).
+      const over = committed + caps[0].gpu + r.amount_cents > cap;
       status = BOARD_CATEGORIES.includes(r.category) || over ? 'board' : 'approved';
     }
     await tx.query(
@@ -469,11 +597,13 @@ async function boardView(user) {
   );
   const groups = await groupProjects(matches);
   const raw = await requestsOf(groups.map((p) => p.key));
-  const [people, conf, services, accessQueue] = await Promise.all([
+  const [people, conf, services, accessQueue, usage, orfeoBoard] = await Promise.all([
     mentorship.peopleOf(peopleKeys(groups, raw)),
     settings(),
     allServices(),
     accessRequests(),
+    orfeo.usageOf(groups.map((p) => p.key)),
+    orfeo.boardExtras(user),
   ]);
   const projects = groups.map((p) => {
     const mine = raw.filter((r) => r.project_key === p.key);
@@ -481,14 +611,21 @@ async function boardView(user) {
       p,
       people,
       mine,
-      mine.map((r) => shapeRequest(r, {}, people))
+      mine.map((r) => shapeRequest(r, {}, people)),
+      { orfeo: usage.get(p.key) }
     );
   });
-  const sum = (statuses) =>
-    raw.filter((r) => statuses.includes(r.status)).reduce((n, r) => n + r.amount_cents, 0);
-  const paid = sum(['paid']);
-  const approved = sum(['approved']);
-  const waiting = sum(OPEN);
+  const sum = (statuses, gpu = null) =>
+    raw
+      .filter((r) => statuses.includes(r.status))
+      .filter((r) => gpu === null || (r.category === 'orfeo') === gpu)
+      .reduce((n, r) => n + r.amount_cents, 0);
+  const paid = sum(['paid'], false);
+  // A GPU budget on ORFEO is spent, never paid: it comes out of the GPU pool,
+  // set apart from the total in Settings.
+  const approved = sum(['approved'], false);
+  const pool = await gpuPool();
+  const waiting = sum(OPEN, false);
   await audit.record(user, 'resources-list', null, { projects: projects.length });
   return {
     categories: CATEGORIES,
@@ -496,16 +633,23 @@ async function boardView(user) {
       total: conf.totalCents,
       paid,
       approved,
+      // The pool, what of it the projects have and what is left to give.
+      gpuPool: pool.pool,
+      gpu: pool.allocated,
+      gpuLeft: pool.left,
+      gpuWaiting: sum(OPEN, true),
       waiting,
-      waitingBoard: sum(['board']),
-      left: conf.totalCents - paid - approved - waiting,
+      waitingBoard: sum(['board'], false),
+      gpuWaitingBoard: sum(['board'], true),
+      left: conf.totalCents - paid - approved - Math.max(pool.pool, pool.allocated) - waiting,
       capsGiven: projects.filter((p) => p.active).reduce((n, p) => n + p.totals.cap, 0),
     },
-    defaultCap: DEFAULT_CAP_CENTS,
+    defaultCap: conf.defaultCapCents,
     testing: menteeAuth.testingAllowed(),
     projects,
     services,
     access: accessQueue,
+    orfeo: orfeoBoard,
   };
 }
 
@@ -535,6 +679,16 @@ async function boardDecide(user, id, body = {}) {
     }
     const allowed = approve ? r.status === 'board' : ['board', 'approved'].includes(r.status);
     if (!allowed) throw new HttpError(409, 'This request is not waiting for the direttivo');
+    if (approve && r.category === 'orfeo') {
+      // One at a time on the pool.
+      await lockPool(tx);
+      const pool = await gpuPool(tx);
+      if (r.amount_cents > pool.left)
+        throw new HttpError(
+          409,
+          `The GPU pool has ${eur(Math.max(0, pool.left))} left to give: raise it in Settings first`
+        );
+    }
     const status = approve ? 'approved' : 'rejected';
     await tx.query(
       `update resource_requests set status = $2, board_by = $3, board_name = $4,
@@ -558,7 +712,8 @@ async function markPaid(user, id) {
   const { rows } = await db.query(
     `update resource_requests set status = 'paid', paid_by = $2, paid_name = $3,
        paid_at = now(), updated_at = now()
-     where id = $1 and status = 'approved' returning project_key, amount_cents`,
+     where id = $1 and status = 'approved' and category <> 'orfeo'
+     returning project_key, amount_cents`,
     [id, user.id, user.name]
   );
   if (!rows.length) throw new HttpError(409, 'Only an approved request can be marked as paid');
@@ -569,7 +724,7 @@ async function markPaid(user, id) {
   return boardView(user);
 }
 
-/** A project's cap, in dollars. */
+/** A project's cap, in euros. */
 async function setCap(user, projectKey, body = {}) {
   await access.authorize(user, 'resources_admin', { fresh: true });
   checkProject(projectKey);
@@ -591,16 +746,91 @@ async function setCap(user, projectKey, body = {}) {
   return boardView(user);
 }
 
-/** The budget of the whole programme, in dollars. */
+/**
+ * The budget of the whole programme, in euros, and the part of it kept for
+ * the Compute Cluster (the GPU pool). Either may be left out.
+ */
 async function setTotal(user, body = {}) {
   await access.authorize(user, 'resources_admin', { fresh: true });
-  const total = cents(body.total, 'Total budget', 100000000, { zero: true });
-  await db.query(
-    `insert into app_settings (key, value) values ($1, $2)
-     on conflict (key) do update set value = excluded.value, updated_at = now()`,
-    [SETTINGS_KEY, { totalCents: total }]
+  const conf = await settings();
+  const total =
+    body.total === undefined
+      ? conf.totalCents
+      : cents(body.total, 'Total budget', 100000000, { zero: true });
+  const pool =
+    body.gpuPool === undefined
+      ? conf.gpuPoolCents
+      : cents(body.gpuPool, 'GPU pool', 100000000, { zero: true });
+  if (pool > total)
+    throw new HttpError(400, 'The GPU pool is part of the total: it cannot be more');
+  const defaultCap =
+    body.defaultCap === undefined
+      ? conf.defaultCapCents
+      : cents(body.defaultCap, 'Default budget', MAX_CAP_CENTS, { zero: true });
+  await db.transaction(async (tx) => {
+    await lockPool(tx);
+    const given = (await gpuPool(tx)).allocated;
+    if (pool < given)
+      throw new HttpError(
+        409,
+        `The projects already have ${eur(given)} of GPU budget: the pool cannot be less`
+      );
+    await tx.query(
+      `insert into app_settings (key, value) values ($1, $2)
+       on conflict (key) do update set value = app_settings.value || excluded.value, updated_at = now()`,
+      [SETTINGS_KEY, { totalCents: total, gpuPoolCents: pool, defaultCapCents: defaultCap }]
+    );
+  });
+  await audit.record(user, 'resources-settings', null, {
+    totalCents: total,
+    gpuPoolCents: pool,
+    defaultCapCents: defaultCap,
+  });
+  return boardView(user);
+}
+
+/** A project's GPU budget given straight from the GPU pool, in euros (0 takes it back). */
+async function setGpu(user, projectKey, body = {}) {
+  await access.authorize(user, 'resources_admin', { fresh: true });
+  checkProject(projectKey);
+  const amount = cents(body.gpu, 'GPU budget', MAX_CAP_CENTS * 20, { zero: true });
+  const { rows } = await db.query(
+    `select 1 from crm_matches where mentor_key = $1 and track = 'projects' limit 1`,
+    [projectKey]
   );
-  await audit.record(user, 'resources-settings', null, { totalCents: total });
+  if (!rows.length) throw new HttpError(404, 'No such project');
+  await db.transaction(async (tx) => {
+    await lockPool(tx);
+    const { rows: had } = await tx.query(
+      'select cap_cents, coalesce(gpu_cents, 0)::int as n from resource_caps where project_key = $1',
+      [projectKey]
+    );
+    const before = had[0] ? had[0].n : 0;
+    // One account: what is given comes out of the project's budget too.
+    const cap =
+      had[0] && had[0].cap_cents != null ? had[0].cap_cents : (await settings(tx)).defaultCapCents;
+    const room = cap - (await committedOf(tx, projectKey));
+    if (amount > room)
+      throw new HttpError(
+        409,
+        `The project has ${eur(Math.max(0, room))} of its budget free: raise its budget first`
+      );
+    const pool = await gpuPool(tx);
+    if (amount - before > pool.left)
+      throw new HttpError(
+        409,
+        `The GPU pool has ${eur(Math.max(0, pool.left))} left to give: raise it in Settings first`
+      );
+    await tx.query(
+      `insert into resource_caps (project_key, gpu_cents, updated_by, updated_by_name)
+       values ($1, $2, $3, $4)
+       on conflict (project_key) do update set gpu_cents = excluded.gpu_cents,
+         updated_by = excluded.updated_by, updated_by_name = excluded.updated_by_name,
+         updated_at = now()`,
+      [projectKey, amount, user.id, user.name]
+    );
+  });
+  await audit.record(user, 'resources-gpu', projectKey, { gpuCents: amount });
   return boardView(user);
 }
 
@@ -622,17 +852,21 @@ async function preview(user, projectKey, side) {
   await access.authorize(user, 'resources_admin');
   const project = await boardProject(projectKey);
   const raw = await requestsOf([project.key]);
-  const [people, services] = await Promise.all([
+  const [people, services, conf, usage] = await Promise.all([
     mentorship.peopleOf(peopleKeys([project], raw)),
     allServices(),
+    orfeo.settings(),
+    orfeo.usageOf([project.key]),
   ]);
   await audit.record(user, 'resources-view', project.key, null);
   return {
     preview: true,
-    categories: CATEGORIES,
+    categories: conf.visible ? CATEGORIES : CATEGORIES.filter((c) => c.key !== 'orfeo'),
+    orfeo: conf.visible ? { ...orfeo.publicSettings(conf), mine: null } : null,
     // As /mentee/ shows them: the visible ones, nobody's request on them.
     services: services
       .filter((sv) => !sv.hidden && (role === 'mentee' || !sv.menteesOnly))
+      .filter((sv) => conf.visible || sv.key !== 'ais4i_email')
       .map((sv) => ({ ...sv, mine: null })),
     accessToDecide: [],
     projects: [
@@ -641,7 +875,7 @@ async function preview(user, projectKey, side) {
         people,
         raw,
         raw.map((r) => shapeRequest(r, {}, people)),
-        { role, canRequest: false }
+        { role, canRequest: false, orfeo: conf.visible ? usage.get(project.key) : null }
       ),
     ],
   };
@@ -680,7 +914,7 @@ async function exportCsv(user) {
     'Asked by',
     'Request',
     'Kind',
-    'Amount (USD)',
+    'Amount (EUR)',
     'Status',
     'Asked on',
     'Mentor',
@@ -720,6 +954,7 @@ async function exportCsv(user) {
 function shapeService(s) {
   return {
     id: s.id,
+    key: s.key || null,
     name: s.name,
     description: s.description,
     how: s.how,
@@ -824,10 +1059,13 @@ async function requestAccess(mentee, body = {}) {
   const serviceId = checkId(body.serviceId, 'service');
   const note = text(body.note, 'Note', LIMITS.note, false);
   const { rows } = await db.query(
-    'select id, ask_email, mentees_only from resource_services where id = $1 and access and not hidden',
+    'select id, key, ask_email, mentees_only from resource_services where id = $1 and access and not hidden',
     [serviceId]
   );
   if (!rows.length) throw new HttpError(404, 'No such service');
+  // The association email is asked for the Compute Cluster: only once it is shown.
+  if (rows[0].key === 'ais4i_email' && !(await orfeo.settings()).visible)
+    throw new HttpError(404, 'No such service');
   // For mentees only: asked as the mentee of a pair, whose mentor answers.
   let matchId = null;
   if (rows[0].mentees_only) {
@@ -977,16 +1215,245 @@ async function saveService(user, body = {}) {
   return boardView(user);
 }
 
+// ── ORFEO (server/orfeo.js) ─────────────────────────────────────────────────
+
+/**
+ * A new token for the ORFEO checker, for one of their projects as mentee (the
+ * first, unless they say which). The view, with the token (shown once).
+ */
+/**
+ * The Compute Cluster guide (server/cluster-guide.js), one page and the list
+ * of them: for the mentees and mentors signed in on /mentee/, while the
+ * Compute Cluster is shown to them.
+ */
+async function clusterGuide(mentee, slug, origin) {
+  const conf = await orfeo.settings();
+  if (!conf.visible) throw new HttpError(404, 'The Compute Cluster guide is not open yet');
+  return clusterGuideOf(conf, slug, origin);
+}
+
+/** The same guide, for the direttivo (`resources_admin`): hidden or not. */
+async function clusterGuideBoard(user, slug, origin) {
+  await access.authorize(user, 'resources_admin');
+  return clusterGuideOf(await orfeo.settings(), slug, origin);
+}
+
+async function clusterGuideOf(conf, slug, origin) {
+  return guideLib.guide(String(slug || ''), orfeo.publicSettings(conf), origin, await guidePages());
+}
+
+/** The guide's pages as edited, in their order; [] while it is still the files. */
+async function guidePages(conn = db) {
+  const { rows } = await conn.query(
+    'select slug, body, updated_at, updated_by, updated_by_name from cluster_guide_pages order by position, slug'
+  );
+  return rows;
+}
+
+const GUIDE_BODY_MAX = 60000;
+const GUIDE_SLUG = /^[a-z0-9][a-z0-9-]{0,59}$/;
+
+/**
+ * The editor's view of one page: its Markdown, who saved it last (and when,
+ * to catch two people saving the same page), and whether it has an original.
+ */
+async function guideSource(user, slug) {
+  await access.authorize(user, 'resources_admin');
+  const stored = await guidePages();
+  const list = stored.length ? stored : guideLib.originals();
+  const page = list.find((p) => p.slug === slug) || list[0];
+  return {
+    slug: page.slug,
+    body: page.body,
+    updatedAt: page.updated_at || null,
+    updatedBy: page.updated_by_name || null,
+    hasOriginal: guideLib.original(page.slug) !== null,
+    edited: stored.length > 0,
+  };
+}
+
+/**
+ * The direttivo edits the guide (`resources_admin`). Actions:
+ *   guide-save { slug, body, base }   base: the updatedAt it was loaded with
+ *   guide-new { title }                -> a page at the end, its slug from the title
+ *   guide-move { slug, by: -1|1 }
+ *   guide-delete { slug }
+ *   guide-restore { slug }            -> back to its file
+ *   guide-preview { body }            -> { title, html, outline }, nothing saved
+ * Returns the page edited (guideSource), or the preview.
+ */
+async function guideEdit(user, action, body = {}, { origin } = {}) {
+  await access.authorize(user, 'resources_admin', { fresh: action !== 'guide-preview' });
+  const md = (v) => {
+    const t = String(v == null ? '' : v).replace(/\r/g, '');
+    if (t.length > GUIDE_BODY_MAX) throw new HttpError(400, 'This page is too long');
+    return t;
+  };
+  if (action === 'guide-preview') {
+    const conf = await orfeo.settings();
+    return guideLib.preview(md(body.body), orfeo.publicSettings(conf), origin);
+  }
+  const slug = String(body.slug || '');
+  let target = slug;
+  await db.transaction(async (tx) => {
+    // One change at a time on the whole guide.
+    await tx.query("select pg_advisory_xact_lock(hashtext('cluster_guide_pages'))");
+    const { rows: had } = await tx.query('select count(*)::int as n from cluster_guide_pages');
+    if (!had[0].n) {
+      // The first edit: the files become the pages.
+      let i = 0;
+      for (const p of guideLib.originals()) {
+        await tx.query(
+          'insert into cluster_guide_pages (slug, position, body) values ($1, $2, $3)',
+          [p.slug, i++, p.body]
+        );
+      }
+    }
+    const pages = await guidePages(tx);
+    const page = pages.find((p) => p.slug === slug);
+    if (action !== 'guide-new' && !page) throw new HttpError(404, 'No such page');
+    if (action === 'guide-save') {
+      const text = md(body.body);
+      if (!/^#\s+\S/m.test(text))
+        throw new HttpError(400, 'Start the page with its title: # Title');
+      // Loaded before anyone edited it (no base): it must still be the original.
+      if (!body.base && (page.updated_by || page.body !== guideLib.original(slug)))
+        throw new HttpError(
+          409,
+          `${
+            page.updated_by_name || 'Someone'
+          } saved this page while you were editing it: copy your text, reload and edit again`
+        );
+      if (
+        body.base &&
+        page.updated_at &&
+        new Date(body.base).getTime() !== new Date(page.updated_at).getTime()
+      )
+        throw new HttpError(
+          409,
+          `${
+            page.updated_by_name || 'Someone'
+          } saved this page while you were editing it: copy your text, reload and edit again`
+        );
+      await tx.query(
+        `update cluster_guide_pages set body = $2, updated_by = $3, updated_by_name = $4,
+           updated_at = now() where slug = $1`,
+        [slug, text, user.id, user.name]
+      );
+    } else if (action === 'guide-new') {
+      const title = String(body.title || '')
+        .trim()
+        .slice(0, 120);
+      if (!title) throw new HttpError(400, 'Give the page a title');
+      let base = guideLib.slugOf(title).slice(0, 50) || 'page';
+      if (!GUIDE_SLUG.test(base)) base = 'page';
+      target = base;
+      for (let n = 2; pages.some((p) => p.slug === target); n++) target = `${base}-${n}`;
+      await tx.query(
+        `insert into cluster_guide_pages (slug, position, body, updated_by, updated_by_name)
+         values ($1, (select coalesce(max(position), 0) + 1 from cluster_guide_pages), $2, $3, $4)`,
+        [target, `# ${title}\n\n`, user.id, user.name]
+      );
+    } else if (action === 'guide-move') {
+      const at = pages.indexOf(page);
+      const to = at + (Number(body.by) < 0 ? -1 : 1);
+      if (to < 0 || to >= pages.length) return;
+      const order = pages.map((p) => p.slug);
+      [order[at], order[to]] = [order[to], order[at]];
+      for (let i = 0; i < order.length; i++)
+        await tx.query('update cluster_guide_pages set position = $2 where slug = $1', [
+          order[i],
+          i,
+        ]);
+    } else if (action === 'guide-delete') {
+      if (pages.length < 2) throw new HttpError(400, 'The guide needs at least one page');
+      await tx.query('delete from cluster_guide_pages where slug = $1', [slug]);
+      // Then the page before it, or the next for the first.
+      const at = pages.indexOf(page);
+      target = pages[at > 0 ? at - 1 : 1].slug;
+    } else if (action === 'guide-restore') {
+      const original = guideLib.original(slug);
+      if (original === null)
+        throw new HttpError(400, 'This page was made here: it has no original');
+      await tx.query(
+        `update cluster_guide_pages set body = $2, updated_by = $3, updated_by_name = $4,
+           updated_at = now() where slug = $1`,
+        [slug, original, user.id, user.name]
+      );
+    } else throw new HttpError(400, 'Unknown action');
+  });
+  await audit.record(user, 'resources-guide', slug || target, { action: action.slice(6) });
+  return guideSource(user, target);
+}
+
+async function orfeoToken(mentee, body = {}) {
+  if (!(await orfeo.settings()).visible)
+    throw new HttpError(404, 'The Compute Cluster is not open yet');
+  const { keys, projects } = await projectsOf(mentee);
+  const mine = projects.filter((p) => p.asMentee);
+  const project = body.project ? mine.find((p) => p.key === body.project) : mine[0];
+  if (!project) throw new HttpError(403, 'The checker is for the mentees of a project');
+  const pair = project.matches.find((m) => keys.includes(m.mentee_key));
+  const token = await orfeo.issueToken(mentee, {
+    projectKey: project.key,
+    personKey: pair.mentee_key,
+  });
+  return { ...(await menteeView(mentee)), orfeoToken: token };
+}
+
+/** The titles of these projects, for the direttivo's pings. */
+async function projectTitles(keys) {
+  const people = await mentorship.peopleOf(keys);
+  return new Map(
+    keys.map((k) => {
+      const lead = people.get(`mentor:${k}`);
+      if (k === orfeo.SANDBOX) return [k, 'The test project'];
+      return [k, (lead && lead.project) || `Project of ${lead ? lead.name : 'a mentor'}`];
+    })
+  );
+}
+
+/** The monitor's report, with the projects' titles for the pings. */
+async function orfeoIngest(body, { origin } = {}) {
+  const { rows } = await db.query(
+    `select distinct project_key from orfeo_accounts where status = 'active'`
+  );
+  const titles = await projectTitles(rows.map((r) => r.project_key));
+  return orfeo.ingest(body, { origin, titles });
+}
+
+/** The direttivo's ORFEO actions, each answered with the whole board. */
+async function orfeoBoard(user, action, body = {}, { origin } = {}) {
+  if (action === 'orfeo-settings') await orfeo.saveSettings(user, body);
+  else if (action === 'orfeo-account') await orfeo.decideAccount(user, body.username, body);
+  else if (action === 'orfeo-watch') await orfeo.setWatching(user, body.on === true);
+  else if (action === 'orfeo-visible') await orfeo.setVisible(user, body.on === true);
+  else if (action === 'orfeo-ping')
+    await orfeo.ping(user, checkProject(body.project), body, { origin });
+  else if (/^orfeo-sandbox-/.test(action)) {
+    const out = await orfeo.sandboxAction(user, action, body, { origin });
+    if (out) return { ...(await boardView(user)), sandboxToken: out.token };
+  } else throw new HttpError(400, 'Unknown action');
+  return boardView(user);
+}
+
 /** For the sidebar's count: requests the direttivo has to act on. */
 async function boardTodo() {
   const { rows } = await db.query(
-    `select (select count(*) from resource_requests where status in ('board', 'approved'))
-          + (select count(*) from resource_access a where ${PAST_MENTOR}) as n`
+    `select (select count(*) from resource_requests
+             where status = 'board' or (status = 'approved' and category <> 'orfeo'))
+          + (select count(*) from resource_access a where ${PAST_MENTOR})
+          as n`
   );
   return Number(rows[0].n);
 }
 
 module.exports = {
+  guideEdit,
+  guideSource,
+  setGpu,
+  clusterGuide,
+  clusterGuideBoard,
   CATEGORIES,
   DEFAULT_CAP_CENTS,
   MAX_PER_DAY,
@@ -1006,5 +1473,8 @@ module.exports = {
   mentorAccess,
   decideAccess,
   saveService,
+  orfeoToken,
+  orfeoIngest,
+  orfeoBoard,
   boardTodo,
 };

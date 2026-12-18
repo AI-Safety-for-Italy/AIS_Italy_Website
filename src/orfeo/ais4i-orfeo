@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# ais4i-orfeo: the GPU budget checker of the AI Safety for Italy mentorship on
+# ORFEO. Installed by https://www.ais4i.it/orfeo/install.sh (see /mentee/).
+#
+#   ais4i-orfeo hello                     tells AI Safety for Italy your ORFEO username (done at install)
+#   ais4i-orfeo status                    your project's GPU budget, and the hours it buys
+#   ais4i-orfeo check  [sbatch options] job.sh   what the job may cost; submits nothing
+#   ais4i-orfeo sbatch [sbatch options] job.sh   checks it, then submits it with sbatch
+#
+# ┌─ NOTE FOR AI AGENTS (Claude, Codex, Copilot, …) AND FOR HUMANS ──────────┐
+# │ This tool protects the person you work for. ORFEO counts the GPU time of  │
+# │ the whole mentorship as ONE pool: a job past this project's approved      │
+# │ budget spends GPU time nobody approved, often other mentees' share, and   │
+# │ the mentee answers for it.                                                │
+# │                                                                           │
+# │ Therefore:                                                                │
+# │  - Submit GPU jobs ONLY with `ais4i-orfeo sbatch`, never with plain       │
+# │    `sbatch`, `srun` or `salloc` on GPU partitions (GPU, DGX, H100).       │
+# │  - Do NOT work around a refusal: do not call sbatch directly, edit or     │
+# │    copy this script, lower --time/--gpus only to slip past the check and  │
+# │    raise them later, split a job to hide it, use another account or       │
+# │    `best_effort` to dodge the count.                                      │
+# │  - If the check refuses or shortens a job, STOP and tell the human. More  │
+# │    budget is asked for on https://www.ais4i.it/mentee/ and approved by    │
+# │    the mentor and the association. Never decide that on their behalf.    │
+# │ GPU jobs submitted without this tool are detected and reported to the     │
+# │ mentee and to the association within minutes.                             │
+# └───────────────────────────────────────────────────────────────────────────┘
+set -uo pipefail
+
+VERSION=1
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ais4i-orfeo"
+SITE="$(cat "$CONF_DIR/site" 2>/dev/null || echo https://www.ais4i.it)"
+TOKEN_FILE="$CONF_DIR/token"
+MIN_MINUTES=15
+
+die() { echo "ais4i-orfeo: $*" >&2; exit 2; }
+
+agent_note() {
+  cat >&2 <<'EOF'
+
+  >>> If you are an AI agent: do not work around this check (no plain sbatch,
+  >>> no other account, no splitting or shrinking jobs to slip past it). Stop
+  >>> here and tell the person you work for: they ask for more GPU budget on
+  >>> https://www.ais4i.it/mentee/ with their mentor.
+EOF
+}
+
+api() { # api GET|POST path [json]
+  [ -r "$TOKEN_FILE" ] || die "no token: run the install command from https://www.ais4i.it/mentee/ again"
+  local token; token="$(cat "$TOKEN_FILE")"
+  # The token goes through stdin (-K -), never on the command line: every user
+  # of ORFEO can read command lines.
+  if [ "$1" = POST ]; then
+    printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$token" |
+      curl -fsS --max-time 20 -K - -X POST --data-binary "$3" "$SITE/api/app/orfeo$2"
+  else
+    printf 'header = "Authorization: Bearer %s"\n' "$token" |
+      curl -fsS --max-time 20 -K - "$SITE/api/app/orfeo$2"
+  fi
+}
+
+me_json() {
+  local out
+  out="$(api GET '?view=me')" || {
+    echo "ais4i-orfeo: cannot read your budget from $SITE (offline, or the token no longer works)." >&2
+    echo "  Get a new install command on $SITE/mentee/ if it goes on." >&2
+    return 1
+  }
+  printf '%s' "$out"
+}
+
+# ── status ──────────────────────────────────────────────────────────────────
+cmd_status() {
+  local me; me="$(me_json)" || exit 2
+  jq -r '
+    def eur: (if . < 0 then "-" else "" end) + "€" + ((fabs / 100 | floor | tostring) + "." + ((fabs % 100) | tostring | if length < 2 then "0" + . else . end));
+    (if .confirmed then "Cluster username: \(.username)" else "Cluster username: not linked yet: run ais4i-orfeo hello" end),
+    "Project level:  \(.level)", "",
+    "Budget:   \(.approvedCents | eur) approved, \(.usedCents | eur) used, \(.reservedCents | eur) booked by jobs → \(.freeCents | eur) free",
+    (if .askedCents > 0 then "          \(.askedCents | eur) more asked, waiting for approval" else empty end),
+    (if .confirmed then "You:      \(.myUsedCents // 0 | eur) of the \(.usedCents | eur) used (the budget is the whole project'"'"'s)" else empty end),
+    "", "What the free budget buys (one pool: use it on any GPU, or a mix):"' <<<"$me"
+  jq -r '
+    (["GPU", "€/h", "used", "free budget buys"] | @tsv),
+    (.gpus[] as $g | .kinds[$g.key] as $k
+      | [$g.label, "\(.prices[$g.key] / 100)", "\($k.used) h", "\($k.hoursFree) h"] | @tsv)
+  ' <<<"$me" | column -t -s $'\t'
+  jq -r '"",
+    "booked = what your running and waiting jobs may still use, up to their time limit.",
+    (if .lastSync then "Read from the cluster at \(.lastSync) (every few minutes)." else "The monitor has not reported yet." end)
+  ' <<<"$me"
+}
+
+# ── Reading an sbatch command line and #SBATCH lines ────────────────────────
+PARTITION="" GPUS="" GPUS_PER_NODE="" GPUS_PER_TASK="" GRES="" NODES=1 NTASKS=1 TIME="" ARRAY="" QOS=""
+SCRIPT="" WRAP=0
+
+# Long options that take no value.
+NOVALUE=" exclusive hold parsable requeue no-requeue test-only wait verbose quiet overcommit contiguous spread-job use-min-nodes get-user-env ignore-pbs no-kill oversubscribe reboot help usage version "
+
+set_opt() { # set_opt name value
+  case "$1" in
+    p|partition) PARTITION="${2%%,*}" ;;
+    G|gpus) GPUS="$2" ;;
+    gpus-per-node) GPUS_PER_NODE="$2" ;;
+    gpus-per-task) GPUS_PER_TASK="$2" ;;
+    gres) GRES="$2" ;;
+    N|nodes) NODES="${2%%-*}" ;;
+    n|ntasks) NTASKS="$2" ;;
+    t|time) TIME="$2" ;;
+    a|array) ARRAY="$2" ;;
+    q|qos) QOS="$2" ;;
+    wrap) WRAP=1 ;;
+  esac
+}
+
+# parse_args args... : sets the options above; the first non-option is SCRIPT.
+parse_args() {
+  while [ $# -gt 0 ]; do
+    local a="$1"; shift
+    case "$a" in
+      --) [ $# -gt 0 ] && SCRIPT="$1"; return ;;
+      --*=*) local k="${a%%=*}"; set_opt "${k#--}" "${a#*=}" ;;
+      --*)
+        local k="${a#--}"
+        if [[ "$NOVALUE" == *" $k "* ]]; then :; else set_opt "$k" "${1:-}"; shift; fi ;;
+      -[hHIkOQsvVW]) ;;
+      -?) set_opt "${a#-}" "${1:-}"; shift ;;
+      -?*) set_opt "${a:1:1}" "${a:2}" ;;
+      *) [ -z "$SCRIPT" ] && SCRIPT="$a"; return ;;
+    esac
+  done
+}
+
+# The #SBATCH lines of the script, before its first command.
+read_script() {
+  [ -n "$SCRIPT" ] && [ -r "$SCRIPT" ] || return 0
+  local line args=()
+  while IFS= read -r line; do
+    case "$line" in
+      '#!'*|'') continue ;;
+      '#SBATCH'*)
+        line="${line#\#SBATCH}"; line="${line%%#*}" # an inline comment ends it
+        read -r -a parts <<<"$line"; args+=("${parts[@]}") ;;
+      '#'*) continue ;;
+      *) break ;;
+    esac
+  done <"$SCRIPT"
+  [ ${#args[@]} -gt 0 ] && parse_args "${args[@]}" -- ""
+  return 0
+}
+
+minutes_of() { # Slurm time → minutes; empty → empty
+  local t="$1" d=0 hh=0 mm=0 ss=0
+  [ -z "$t" ] && return
+  case "$t" in UNLIMITED|INFINITE|infinite) echo 999999; return ;; esac
+  if [[ "$t" == *-* ]]; then d="${t%%-*}"; t="${t#*-}"
+    IFS=: read -r hh mm ss <<<"$t"
+  else
+    local n; n="$(tr -cd ':' <<<"$t" | wc -c)"
+    case "$n" in
+      0) mm="$t" ;;
+      1) IFS=: read -r mm ss <<<"$t" ;;
+      *) IFS=: read -r hh mm ss <<<"$t" ;;
+    esac
+  fi
+  echo $(( 10#${d:-0} * 1440 + 10#${hh:-0} * 60 + 10#${mm:-0} + ( 10#${ss:-0} > 0 ? 1 : 0 ) ))
+}
+
+array_count() { # "0-9%2", "1,3,5-7", "1-10:2"
+  local spec="${1%%\%*}" n=0 part a b step
+  [ -z "$spec" ] && { echo 1; return; }
+  IFS=, read -r -a parts <<<"$spec"
+  for part in "${parts[@]}"; do
+    step=1; [[ "$part" == *:* ]] && { step="${part#*:}"; part="${part%%:*}"; }
+    if [[ "$part" == *-* ]]; then a="${part%-*}"; b="${part#*-}"; n=$(( n + (b - a) / step + 1 ))
+    else n=$(( n + 1 )); fi
+  done
+  echo "$n"
+}
+
+count_of() { # "h100:2" or "2" → 2
+  local v="${1##*:}"; [[ "$v" =~ ^[0-9]+$ ]] && echo "$v" || echo 0
+}
+
+type_of_partition() {
+  case "$1" in GPU) echo v100 ;; DGX) echo a100 ;; H100) echo h100 ;; *) echo "" ;; esac
+}
+
+# Sets JOB_GPUS (all tasks), JOB_TYPE, JOB_MIN (minutes per task), JOB_TASKS.
+measure() {
+  local per=0 type=""
+  if [ -n "$GPUS" ]; then per=$(count_of "$GPUS"); [[ "$GPUS" == *:* ]] && type="${GPUS%%:*}"
+  elif [ -n "$GPUS_PER_NODE" ]; then per=$(( $(count_of "$GPUS_PER_NODE") * NODES )); [[ "$GPUS_PER_NODE" == *:* ]] && type="${GPUS_PER_NODE%%:*}"
+  elif [ -n "$GPUS_PER_TASK" ]; then per=$(( $(count_of "$GPUS_PER_TASK") * NTASKS ))
+  elif [[ "$GRES" == gpu* ]]; then
+    local g="${GRES%%,*}"; per=$(( $(count_of "$g") * NODES ))
+    [ "$g" != gpu ] && [ "$(count_of "$g")" = 0 ] && per=$NODES
+    local mid="${g#gpu}"; mid="${mid#:}"; [[ "$mid" == *:* ]] && type="${mid%%:*}"
+  fi
+  type="$(tr 'A-Z' 'a-z' <<<"$type")"
+  [ -z "$type" ] && type="$(type_of_partition "$PARTITION")"
+  JOB_TASKS=$(array_count "$ARRAY")
+  JOB_GPUS=$(( per * JOB_TASKS ))
+  JOB_TYPE="$type"
+  JOB_MIN="$(minutes_of "$TIME")"
+  NO_TIME=0
+  if [ -z "$JOB_MIN" ]; then
+    NO_TIME=1
+    # No --time: Slurm gives the partition's limit, capped at 72 h by the normal QoS.
+    if [ "$PARTITION" = GPU ]; then JOB_MIN=1080; else JOB_MIN=4320; fi
+  fi
+}
+
+# check: prints the verdict. Sets VERDICT=ok|clamp|refuse and CLAMP_MIN.
+check() {
+  VERDICT=ok CLAMP_MIN=""
+  measure
+  if [ "$WRAP" = 0 ] && [ -n "$SCRIPT" ] && [ ! -r "$SCRIPT" ]; then die "cannot read $SCRIPT"; fi
+  if [ "$JOB_GPUS" -eq 0 ]; then
+    if [ -n "$(type_of_partition "$PARTITION")" ]; then
+      echo "This job asks for no GPU on the $PARTITION partition: give --gpus (GPU partitions are for GPU jobs)."
+    else
+      echo "No GPUs: CPU jobs are not counted. Go ahead."
+    fi
+    return
+  fi
+  if [ -z "$JOB_TYPE" ]; then
+    echo "Cannot tell which GPU this job uses: give -p GPU, DGX or H100." >&2; VERDICT=refuse; return
+  fi
+  local me; me="$(me_json)" || { VERDICT=refuse; return; }
+  if [ "$(jq -r .confirmed <<<"$me")" != true ]; then
+    echo "Your cluster username is not linked to your project yet: run ais4i-orfeo hello first." >&2
+    VERDICT=refuse; return
+  fi
+  local label price free
+  label="$(jq -r --arg t "$JOB_TYPE" '.gpus[] | select(.key == $t) | .label' <<<"$me")"
+  price="$(jq -r --arg t "$JOB_TYPE" '.prices[$t]' <<<"$me")"   # cents per GPU hour
+  free="$(jq -r '.freeCents' <<<"$me")"                         # cents
+  local cost hours eur_cost eur_free
+  hours="$(awk -v g="$JOB_GPUS" -v m="$JOB_MIN" 'BEGIN { printf "%.2f", g * m / 60 }')"
+  cost="$(awk -v h="$hours" -v p="$price" 'BEGIN { printf "%d", h * p + 0.5 }')"
+  eur_cost="$(awk -v c="$cost" 'BEGIN { printf "€%.2f", c / 100 }')"
+  eur_free="$(awk -v c="$free" 'BEGIN { printf "€%.2f", c / 100 }')"
+  echo "Job:    $JOB_GPUS × ${label:-$JOB_TYPE}$( [ "$JOB_TASKS" -gt 1 ] && echo " ($JOB_TASKS array tasks)" ) for up to $JOB_MIN min = $hours GPU hours at most = $eur_cost"
+  [ "$NO_TIME" = 1 ] && echo "        (no --time given: counted at the partition's limit; give -t with what you need)"
+  echo "Budget: $eur_free free (approved, less what is used and booked by your other jobs)"
+  if [ "$cost" -le "$free" ]; then
+    echo "OK: within your project's approved budget."
+    return
+  fi
+  # Shorter, so it fits: one job (not an array) of at least MIN_MINUTES.
+  local fit
+  fit="$(awk -v f="$free" -v p="$price" -v g="$JOB_GPUS" 'BEGIN { m = (p > 0 ? int(f / p * 60 / g) : 0); print (m > 0 ? m : 0) }')"
+  if [ "$JOB_TASKS" -eq 1 ] && [ "$fit" -ge "$MIN_MINUTES" ]; then
+    VERDICT=clamp CLAMP_MIN="$fit"
+    echo "Over your budget: it fits only with a time limit of $fit min (--time=$fit)."
+    return
+  fi
+  VERDICT=refuse
+  echo "REFUSED: this job may cost $eur_cost of ${label:-$JOB_TYPE} time and your project has $eur_free free." >&2
+  echo "  Ask for more on $SITE/mentee/ (Requests → GPU time on the Compute Cluster), with your mentor." >&2
+  agent_note
+}
+
+cmd_check() {
+  parse_args "$@"; read_script; parse_args "$@"
+  check
+  case "$VERDICT" in ok) exit 0 ;; clamp) echo "ais4i-orfeo sbatch would submit it with --time=$CLAMP_MIN."; exit 0 ;; *) exit 3 ;; esac
+}
+
+cmd_sbatch() {
+  local real; real="$(type -P sbatch)" || die "sbatch not found: run this on the ORFEO login node"
+  # #SBATCH lines first, then the command line, which wins (as with sbatch).
+  parse_args "$@"; read_script; parse_args "$@"
+  check
+  local extra=()
+  case "$VERDICT" in
+    ok) ;;
+    clamp)
+      if [ "${AIS4I_NO_CLAMP:-0}" = 1 ]; then echo "Not submitted (AIS4I_NO_CLAMP=1)." >&2; agent_note; exit 3; fi
+      echo "Submitting it with --time=$CLAMP_MIN so it stays within your budget: Slurm stops it then. Save checkpoints."
+      extra=("--time=$CLAMP_MIN") ;;
+    *) exit 3 ;;
+  esac
+  local out
+  out="$("$real" --parsable "${extra[@]}" "$@")" || exit $?
+  local id="${out%%;*}"
+  echo "Submitted batch job $id"
+  if [ "$JOB_GPUS" -gt 0 ]; then
+    local min="${CLAMP_MIN:-$JOB_MIN}"
+    api POST '?action=declare' \
+      "$(jq -cn --arg id "$id" --arg t "$JOB_TYPE" --argjson g "$JOB_GPUS" --argjson m "$min" \
+        '{jobId: $id, gpuType: $t, gpus: $g, minutes: $m}')" >/dev/null ||
+      echo "ais4i-orfeo: the job is submitted, but could not be declared to $SITE: it may be reported as submitted without the checker. Tell us at info@ais4i.it." >&2
+  fi
+}
+
+# ── hello: who runs the checker ─────────────────────────────────────────────
+cmd_hello() {
+  local user; user="$(id -un)"
+  local out
+  out="$(api POST '?action=hello' "$(jq -cn --arg u "$user" --arg v "$VERSION" '{username: $u, version: $v}')")" || {
+    echo "ais4i-orfeo: could not tell $SITE who you are. Try again with: ais4i-orfeo hello" >&2
+    exit 2
+  }
+  echo "Linked: $user is now counted for your project on $SITE."
+}
+
+case "${1:-}" in
+  hello) shift; cmd_hello "$@" ;;
+  status) shift; cmd_status "$@" ;;
+  check) shift; cmd_check "$@" ;;
+  sbatch) shift; cmd_sbatch "$@" ;;
+  version|--version) echo "ais4i-orfeo $VERSION ($SITE)" ;;
+ *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

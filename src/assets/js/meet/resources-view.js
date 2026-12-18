@@ -20,7 +20,7 @@
   function money(cents) {
     var whole = cents % 100 === 0;
     return (
-      (cents < 0 ? '−$' : '$') +
+      (cents < 0 ? '−€' : '€') +
       (Math.abs(cents) / 100).toLocaleString('en-US', {
         minimumFractionDigits: whole ? 0 : 2,
         maximumFractionDigits: 2,
@@ -32,36 +32,35 @@
     return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   }
 
-  function pill(status) {
+  function pill(status, category) {
+    // ORFEO hours are not bought: approved, they are the project's to use.
+    if (category === 'orfeo' && status === 'approved')
+      return h('span', { class: 'rs-pill is-ok' }, 'Approved');
     var s = STATUS[status] || { label: status, cls: '' };
     return h('span', { class: 'rs-pill ' + s.cls }, s.label);
   }
 
-  /** Paid, approved, waiting and left, as one bar and its legend. */
-  function budget(t) {
+  /** The project's money: one bar, and what each colour is. */
+  function budget(t, gpuCents) {
     var used = t.paid + t.approved + t.waiting;
     var scale = Math.max(t.cap, used, 1);
     var pct = function (n) {
       return (Math.round((n / scale) * 1000) / 10).toFixed(1) + '%';
     };
     var parts = [
-      { n: t.paid, cls: 'is-paid', label: 'Paid' },
-      { n: t.approved, cls: 'is-ok', label: 'Approved, to pay' },
-      { n: t.waiting, cls: 'is-wait', label: 'Waiting for approval' },
+      { n: t.paid, cls: 'is-paid', label: 'paid' },
+      { n: t.approved, cls: 'is-ok', label: 'approved' },
+      { n: t.waiting, cls: 'is-wait', label: 'waiting' },
     ];
     return h(
       'div',
-      { class: 'rs-budget' },
+      { class: 'mp-balance' },
+      h('h3', null, 'Budget'),
       h(
-        'div',
-        { class: 'rs-budget-head' },
-        h('span', { class: 'rs-budget-title' }, 'Rapid grant budget'),
-        h(
-          'span',
-          { class: 'rs-budget-left' + (t.left < 0 ? ' is-over' : '') },
-          h('strong', null, money(t.left)),
-          t.left < 0 ? ' over the cap of ' + money(t.cap) : ' left of ' + money(t.cap)
-        )
+        'p',
+        { class: 'mp-balance-main' + (t.left < 0 ? ' is-over' : '') },
+        h('strong', null, money(Math.abs(t.left))),
+        t.left < 0 ? ' over the ' + money(t.cap) : ' left of ' + money(t.cap)
       ),
       h(
         'div',
@@ -74,9 +73,7 @@
             ', approved ' +
             money(t.approved) +
             ', waiting ' +
-            money(t.waiting) +
-            ', left ' +
-            money(t.left),
+            money(t.waiting),
         },
         parts.map(function (p) {
           return p.n
@@ -85,40 +82,168 @@
         })
       ),
       h(
-        'div',
-        { class: 'rs-legend' },
-        parts.map(function (p) {
-          return h('span', null, h('i', { class: p.cls }), p.label + ' ' + money(p.n));
-        })
-      )
+        'p',
+        { class: 'mp-legend' },
+        parts
+          .filter(function (p) {
+            return p.n;
+          })
+          .map(function (p) {
+            return h('span', null, h('i', { class: p.cls }), money(p.n) + ' ' + p.label);
+          })
+      ),
+      gpuCents
+        ? h(
+            'p',
+            { class: 'mp-hint' },
+            'Includes ' +
+              money(gpuCents) +
+              ' for GPU time on the Compute Cluster, shown on the right.'
+          )
+        : null
     );
   }
 
-  /** Who decided what, in a line. */
+  /** The project's ORFEO budget, beside the money: left, the bar, what it buys. */
+  function gpuBalance(p, conf) {
+    var u = p.orfeo;
+    var box = h('div', { class: 'mp-balance is-gpu' }, h('h3', null, 'Compute Cluster'));
+    if (!u || !conf || (!u.approvedCents && !u.usedCents)) {
+      box.appendChild(
+        h(
+          'p',
+          { class: 'mp-balance-empty' },
+          u && u.askedCents
+            ? money(u.askedCents) + ' asked, waiting for approval.'
+            : 'No budget yet. Ask for one under Requests: in euros, spent on any GPU.'
+        )
+      );
+      return box;
+    }
+    var scale = Math.max(u.approvedCents, u.usedCents + u.reservedCents, 1);
+    var pct = function (n) {
+      return Math.min(100, (n / scale) * 100).toFixed(1) + '%';
+    };
+    var left = u.approvedCents - u.usedCents;
+    box.appendChild(
+      h(
+        'p',
+        { class: 'mp-balance-main' + (left < 0 ? ' is-over' : '') },
+        h('strong', null, money(Math.abs(left))),
+        (left < 0 ? ' over the ' : ' left of ') + money(u.approvedCents)
+      )
+    );
+    box.appendChild(
+      h(
+        'div',
+        { class: 'rs-bar', role: 'img', 'aria-label': money(u.usedCents) + ' used' },
+        u.usedCents
+          ? h('span', {
+              class: 'rs-bar-part ' + (left < 0 ? 'or-over' : 'is-paid'),
+              style: 'width:' + pct(u.usedCents),
+            })
+          : null,
+        u.reservedCents
+          ? h('span', { class: 'rs-bar-part is-wait', style: 'width:' + pct(u.reservedCents) })
+          : null
+      )
+    );
+    box.appendChild(
+      h(
+        'p',
+        { class: 'mp-legend' },
+        u.usedCents
+          ? h('span', null, h('i', { class: 'is-paid' }), money(u.usedCents) + ' used')
+          : null,
+        u.reservedCents
+          ? h(
+              'span',
+              null,
+              h('i', { class: 'is-wait' }),
+              money(u.reservedCents) + ' booked by jobs'
+            )
+          : null,
+        u.askedCents ? h('span', null, money(u.askedCents) + ' asked') : null
+      )
+    );
+    if (M.orfeo && u.freeCents > 0) {
+      box.appendChild(h('p', { class: 'mp-buys-label' }, 'The rest buys about'));
+      box.appendChild(M.orfeo.forecast(conf, u.freeCents, { compact: true }));
+    }
+    return box;
+  }
+
+  /**
+   * Where a request is: asked, the mentor, the direttivo (when it needs them),
+   * the end. Each stop done, now, or still to come.
+   */
+  function track(r) {
+    var stops = [{ label: 'Asked', state: 'done', when: r.createdAt }];
+    var declined = r.status === 'rejected';
+    var mentorNo = declined && r.mentor && !r.board;
+    if (r.mentor)
+      stops.push({
+        label: 'Mentor',
+        state: mentorNo ? 'no' : 'done',
+        who: r.mentor.name,
+        when: r.mentor.at,
+      });
+    else stops.push({ label: 'Mentor', state: r.status === 'mentor' ? 'now' : 'skip' });
+    if (r.needsBoard || r.board || r.status === 'board') {
+      if (r.board)
+        stops.push({
+          label: 'Direttivo',
+          state: declined ? 'no' : 'done',
+          who: r.board.name,
+          when: r.board.at,
+        });
+      else if (!mentorNo && r.status !== 'withdrawn')
+        stops.push({ label: 'Direttivo', state: r.status === 'board' ? 'now' : 'later' });
+    }
+    var end;
+    if (r.status === 'paid') end = { label: 'Paid', state: 'done', when: r.paid && r.paid.at };
+    else if (r.status === 'approved')
+      end =
+        r.category === 'orfeo'
+          ? { label: 'Yours to use', state: 'done' }
+          : { label: 'To pay', state: 'now' };
+    else if (declined) end = { label: 'Declined', state: 'no' };
+    else if (r.status === 'withdrawn') end = { label: 'Withdrawn', state: 'off' };
+    else end = { label: r.category === 'orfeo' ? 'Approved' : 'Paid', state: 'later' };
+    stops.push(end);
+    return h(
+      'ol',
+      { class: 'mp-track', 'aria-label': 'Where this request is' },
+      stops
+        .filter(function (s) {
+          return s.state !== 'skip';
+        })
+        .map(function (s) {
+          return h(
+            'li',
+            { class: 'is-' + s.state },
+            h('span', { class: 'mp-track-label' }, s.label),
+            s.who || s.when
+              ? h(
+                  'span',
+                  { class: 'mp-track-meta' },
+                  [s.who, s.when ? day(s.when) : null].filter(Boolean).join(', ')
+                )
+              : s.state === 'now'
+              ? h('span', { class: 'mp-track-meta' }, 'waiting')
+              : null
+          );
+        })
+    );
+  }
+
+  /** Who decided what, in a line (the direttivo's queue). */
   function trail(r) {
     var bits = [];
-    if (r.mentor) {
-      bits.push(
-        'Mentor ' +
-          (r.status === 'rejected' && !r.board ? '✗ ' : '✓ ') +
-          r.mentor.name +
-          ' (' +
-          day(r.mentor.at) +
-          ')'
-      );
-    } else if (r.status === 'mentor') bits.push('Waiting for a mentor');
-    if (r.board) {
-      bits.push(
-        'Direttivo ' +
-          (r.status === 'rejected' ? '✗ ' : '✓ ') +
-          r.board.name +
-          ' (' +
-          day(r.board.at) +
-          ')'
-      );
-    } else if (r.status === 'board') bits.push('waiting for the direttivo');
+    if (r.mentor) bits.push('Mentor ' + r.mentor.name + ' (' + day(r.mentor.at) + ')');
+    if (r.board) bits.push('Direttivo ' + r.board.name + ' (' + day(r.board.at) + ')');
     if (r.paid) bits.push('paid on ' + day(r.paid.at));
-    return bits.join(' · ');
+    return bits.join(', ');
   }
 
   /** The Decline button opens a short note before it is sent. */
@@ -149,24 +274,23 @@
     });
   }
 
-  /**
-   * One request. `act`: { decide(id, approve, note), withdraw(id) }, each
-   * returning a promise; without it, read-only.
-   */
-  function request(r, categories, act, labels) {
-    var kind = (
+  function kindOf(r, categories) {
+    return (
       categories.filter(function (c) {
         return c.key === r.category;
       })[0] || { label: r.category }
     ).label;
+  }
+
+  /**
+   * One request. `act`: { decide(id, approve, note), withdraw(id) }, each
+   * returning a promise; without it, read-only.
+   */
+  function request(r, categories, act, opts) {
     var actions = h('div', { class: 'rs-actions' });
     var decline = null;
     if (act && r.canDecide) {
-      var ok = h(
-        'button',
-        { type: 'button', class: 'btn btn-primary btn-sm' },
-        labels.approve || 'Approve'
-      );
+      var ok = h('button', { type: 'button', class: 'btn btn-primary btn-sm' }, 'Approve');
       ok.addEventListener('click', function () {
         busy(ok, function () {
           return act.decide(r.id, true, '');
@@ -197,20 +321,33 @@
       notes.push(h('p', { class: 'rs-said' }, r.mentor.name + ': “' + r.mentor.note + '”'));
     if (r.board && r.board.note)
       notes.push(h('p', { class: 'rs-said' }, r.board.name + ': “' + r.board.note + '”'));
+    var gpu = r.category === 'orfeo';
     return h(
       'li',
-      { class: 'rs-request' },
+      { class: 'rs-request mp-request' + (gpu ? ' is-gpu' : '') },
       h(
         'div',
         { class: 'rs-request-main' },
-        h('div', { class: 'rs-request-title' }, r.title),
         h(
           'div',
-          { class: 'rs-muted' },
-          (r.by ? r.by + ' · ' : '') + kind + ' · ' + day(r.createdAt),
-          r.needsBoard ? ' · needs the direttivo too' : ''
+          { class: 'mp-request-head' },
+          h('div', { class: 'rs-request-title' }, r.title),
+          h('div', { class: 'mp-request-amount' }, h('strong', null, money(r.amount)))
+        ),
+        h(
+          'p',
+          { class: 'mp-request-meta' },
+          [r.by, kindOf(r, categories)].filter(Boolean).join(', ')
         ),
         r.reason ? h('p', { class: 'rs-reason' }, r.reason) : null,
+        gpu && M.orfeo && opts && opts.orfeo
+          ? h(
+              'div',
+              { class: 'mp-request-buys' },
+              h('span', null, 'Buys about'),
+              M.orfeo.forecast(opts.orfeo, r.amount, { compact: true })
+            )
+          : null,
         r.link
           ? h(
               'a',
@@ -223,18 +360,20 @@
               'Open link'
             )
           : null,
-        h('div', { class: 'rs-trail' }, trail(r)),
+        track(r),
         notes,
         actions.childNodes.length ? actions : null,
         decline
-      ),
-      h('div', { class: 'rs-amount' }, money(r.amount)),
-      pill(r.status)
+      )
     );
   }
 
-  /** The mentee's form. `onSend(data)` returns a promise. */
-  function requestForm(project, categories, onSend) {
+  /**
+   * Asking for something: a button that opens the form, with the two kinds
+   * apart (money, GPU hours). `onSend(data)` returns a promise.
+   */
+  function composer(project, categories, onSend, orfeo) {
+    var kind = 'money';
     var field = function (label, input, hint) {
       return h(
         'label',
@@ -244,150 +383,431 @@
         hint || null
       );
     };
-    var title = h('input', { class: 'form-input is-compact', maxlength: '200', required: true });
-    var kind = h(
+    var input = function (attrs) {
+      return h('input', Object.assign({ class: 'form-input is-compact' }, attrs));
+    };
+    var title = input({ maxlength: '200', placeholder: 'e.g. Dataset licence, OpenAI credits' });
+    var category = h(
       'select',
-      { class: 'form-input is-compact', required: true },
+      { class: 'form-input is-compact' },
       h('option', { value: '' }, 'Choose…'),
-      categories.map(function (c) {
-        return h('option', { value: c.key }, c.label);
-      })
+      categories
+        .filter(function (c) {
+          return c.key !== 'orfeo';
+        })
+        .map(function (c) {
+          return h('option', { value: c.key }, c.label);
+        })
     );
-    var amount = h('input', {
-      class: 'form-input is-compact',
-      inputmode: 'decimal',
-      placeholder: '0',
-      required: true,
-    });
-    var reason = h('textarea', {
-      class: 'form-input is-compact is-short',
-      maxlength: '4000',
-      required: true,
-    });
-    var link = h('input', {
-      class: 'form-input is-compact',
-      type: 'url',
-      placeholder: 'https://…',
-      maxlength: '500',
-    });
-    var note = h('p', { class: 'rs-hint', hidden: true });
+    var amount = input({ inputmode: 'decimal', placeholder: '0' });
+    var gpuAmount = input({ inputmode: 'decimal', placeholder: '0' });
+    var buys = h('div', { class: 'mp-buys', 'aria-live': 'polite' });
+    var reason = h('textarea', { class: 'form-input is-compact is-short', maxlength: '4000' });
+    var link = input({ type: 'url', placeholder: 'https://…', maxlength: '500' });
+    var note = h('p', { class: 'mp-hint', 'aria-live': 'polite' });
     var send = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Send to my mentor');
+    var cancel = h('button', { type: 'button', class: 'btn btn-outline' }, 'Cancel');
 
-    function hint() {
-      var c = categories.filter(function (x) {
-        return x.key === kind.value;
-      })[0];
-      var cents = Math.round(Number(String(amount.value).replace(/[$,]/g, '')) * 100) || 0;
-      var lines = [];
-      if (c && c.board)
-        lines.push('This kind needs two approvals: your mentor, then the direttivo.');
-      if (cents > project.totals.left)
-        lines.push('This goes over what is left of the budget: the direttivo will look at it too.');
-      note.textContent = lines.join(' ');
-      note.hidden = !lines.length;
+    var moneyFields = h(
+      'div',
+      { class: 'mp-fields' },
+      field('What do you need?', title),
+      h('div', { class: 'rs-form-row' }, field('Kind', category), field('Amount (EUR)', amount)),
+      field('Link (product, quote, pricing)', link)
+    );
+    var gpuFields = h(
+      'div',
+      { class: 'mp-fields', hidden: true },
+      h(
+        'p',
+        { class: 'mp-fields-note' },
+        'One budget for your project on the Compute Cluster, in euros: each GPU spends it at its price an hour, so you choose the GPUs as you go.'
+      ),
+      field('Budget (EUR)', gpuAmount),
+      buys
+    );
+
+    function cents() {
+      var el = kind === 'gpu' ? gpuAmount : amount;
+      return Math.round(Number(String(el.value).replace(/[€$,\s]/g, '')) * 100) || 0;
     }
-    kind.addEventListener('change', hint);
-    amount.addEventListener('input', hint);
+    function hint() {
+      var lines = [];
+      if (kind === 'gpu') {
+        M.clear(buys);
+        if (orfeo && M.orfeo && cents() > 0) {
+          buys.appendChild(h('p', { class: 'mp-buys-label' }, money(cents()) + ' buys about'));
+          buys.appendChild(M.orfeo.forecast(orfeo, cents()));
+          buys.appendChild(
+            h(
+              'p',
+              { class: 'mp-hint' },
+              'Or any mix: 10 h of H100 and the rest on V100, for example. 2 GPUs for 10 hours are 20 GPU hours.'
+            )
+          );
+        }
+      } else {
+        lines.push(
+          'Most grants are €50 to €100 for first experiments, up to €500 once you have promising results: ask separately for each stage.'
+        );
+      }
+      var c = categories.filter(function (x) {
+        return x.key === (kind === 'gpu' ? 'orfeo' : category.value);
+      })[0];
+      if (c && c.board) lines.push('Your mentor approves it, then the direttivo.');
+      if (cents() > project.totals.left)
+        lines.push('This is more than your budget has left: the direttivo will look at it too.');
+      note.textContent = lines.join(' ');
+    }
+    [category, amount, gpuAmount].forEach(function (el) {
+      el.addEventListener('input', hint);
+      el.addEventListener('change', hint);
+    });
+
+    var choices = h('div', {
+      class: 'mp-choice',
+      role: 'radiogroup',
+      'aria-label': 'What you ask for',
+    });
+    if (!orfeo) choices.hidden = true;
+    [
+      { key: 'money', label: 'An expense', sub: 'buy or get reimbursed' },
+      {
+        key: 'gpu',
+        label: 'GPU time on the Compute Cluster',
+        sub: 'a budget for V100, A100, H100',
+      },
+    ].forEach(function (c) {
+      var b = h(
+        'button',
+        {
+          type: 'button',
+          role: 'radio',
+          'aria-checked': c.key === kind ? 'true' : 'false',
+          class: 'mp-choice-item',
+        },
+        h('strong', null, c.label),
+        h('span', null, c.sub)
+      );
+      b.addEventListener('click', function () {
+        kind = c.key;
+        choices.querySelectorAll('[role=radio]').forEach(function (x) {
+          x.setAttribute('aria-checked', x === b ? 'true' : 'false');
+        });
+        moneyFields.hidden = kind !== 'money';
+        gpuFields.hidden = kind !== 'gpu';
+        hint();
+      });
+      choices.appendChild(b);
+    });
 
     var form = h(
       'form',
-      { class: 'rs-form', novalidate: true },
+      { class: 'mp-composer', novalidate: true, hidden: true },
       h('h3', null, 'New request'),
-      field('What do you need?', title),
-      h('div', { class: 'rs-form-row' }, field('Kind', kind), field('Amount (USD)', amount)),
+      choices,
+      moneyFields,
+      gpuFields,
       field('Why, and what it unblocks', reason),
-      field('Link (product, quote, pricing)', link),
       note,
-      send
+      h('div', { class: 'rs-actions' }, send, cancel)
     );
+    var open = h('button', { type: 'button', class: 'btn btn-primary' }, 'Ask for something');
+    open.addEventListener('click', function () {
+      form.hidden = false;
+      open.hidden = true;
+      hint();
+      form.querySelector('[role=radio]').focus();
+    });
+    cancel.addEventListener('click', function () {
+      form.hidden = true;
+      open.hidden = false;
+    });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      if (!title.value.trim() || !kind.value || !amount.value.trim() || !reason.value.trim()) {
-        M.toast('Fill in what, kind, amount and why', true);
-        return;
+      var data = { project: project.id, reason: reason.value };
+      if (kind === 'gpu') {
+        if (!gpuAmount.value.trim() || !reason.value.trim())
+          return M.toast('Fill in the budget and why', true);
+        data.category = 'orfeo';
+        data.amount = gpuAmount.value;
+      } else {
+        if (!title.value.trim() || !category.value || !amount.value.trim() || !reason.value.trim())
+          return M.toast('Fill in what, kind, amount and why', true);
+        data.category = category.value;
+        data.title = title.value;
+        data.amount = amount.value;
+        data.link = link.value;
       }
       busy(send, function () {
-        return onSend({
-          project: project.id,
-          title: title.value,
-          category: kind.value,
-          amount: amount.value,
-          reason: reason.value,
-          link: link.value,
-        });
+        return onSend(data);
       }).catch(function () {});
     });
-    return form;
+    return h('div', { class: 'mp-ask' }, open, form);
+  }
+
+  /** Requests in progress first, then those decided. */
+  function requestLists(p, categories, act, mine, orfeo) {
+    var open = ['mentor', 'board'];
+    var live = p.requests.filter(function (r) {
+      return open.indexOf(r.status) >= 0 || (r.status === 'approved' && r.category !== 'orfeo');
+    });
+    var done = p.requests.filter(function (r) {
+      return live.indexOf(r) < 0;
+    });
+    var list = function (items) {
+      return h(
+        'ul',
+        { class: 'rs-requests mp-requests' },
+        items.map(function (r) {
+          return request(r, categories, act, { orfeo: orfeo });
+        })
+      );
+    };
+    var out = [];
+    var toDecide = live.filter(function (r) {
+      return r.canDecide;
+    });
+    if (toDecide.length) {
+      out.push(h('h3', { class: 'mp-list-head' }, 'For you to approve'));
+      out.push(list(toDecide));
+    }
+    var rest = live.filter(function (r) {
+      return !r.canDecide;
+    });
+    if (rest.length) {
+      out.push(h('h3', { class: 'mp-list-head' }, 'In progress'));
+      out.push(list(rest));
+    }
+    if (done.length) {
+      out.push(h('h3', { class: 'mp-list-head' }, 'Decided'));
+      out.push(list(done));
+    }
+    if (!p.requests.length) {
+      out.push(
+        h(
+          'p',
+          { class: 'mp-empty' },
+          mine
+            ? 'Nothing asked yet. Ask for what your next experiments need: an expense or GPU hours.'
+            : 'Nothing asked yet.'
+        )
+      );
+    }
+    return out;
+  }
+
+  /** Tabs: [{ id, label, count, body }], the open one in the address (#id). */
+  function tabs(items, prefix) {
+    prefix = prefix || '';
+    var current = (location.hash || '').slice(1).replace(prefix, '');
+    if (
+      !items.some(function (t) {
+        return t.id === current;
+      })
+    )
+      current = items[0].id;
+    var bar = h('div', { class: 'mp-tabs', role: 'tablist' });
+    var panels = h('div', { class: 'mp-tab-panels' });
+    var buttons = [];
+    function show(id, focus) {
+      buttons.forEach(function (b) {
+        var on = b.dataset.tab === id;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      });
+      Array.prototype.forEach.call(panels.children, function (pnl) {
+        pnl.hidden = pnl.dataset.tab !== id;
+      });
+    }
+    items.forEach(function (t) {
+      var b = h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: 'mp-tab',
+          id: 'tab-' + t.id,
+          'aria-controls': 'panel-' + t.id,
+        },
+        t.label,
+        t.count ? h('span', { class: 'mp-tab-count' }, String(t.count)) : null
+      );
+      b.dataset.tab = t.id;
+      b.addEventListener('click', function () {
+        show(t.id);
+        history.replaceState(null, '', '#' + prefix + t.id);
+      });
+      b.addEventListener('keydown', function (e) {
+        var k = buttons.indexOf(b);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          var n = buttons[(k + (e.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length];
+          show(n.dataset.tab, true);
+          history.replaceState(null, '', '#' + prefix + n.dataset.tab);
+        }
+      });
+      buttons.push(b);
+      bar.appendChild(b);
+      var pnl = h(
+        'div',
+        {
+          class: 'mp-tab-panel',
+          role: 'tabpanel',
+          id: 'panel-' + t.id,
+          'aria-labelledby': 'tab-' + t.id,
+        },
+        t.body
+      );
+      pnl.dataset.tab = t.id;
+      panels.appendChild(pnl);
+    });
+    show(current);
+    // A link to #orfeo (from the GPU balance, a ping) opens its tab.
+    window.addEventListener('hashchange', function () {
+      var id = location.hash.slice(1).replace(prefix, '');
+      if (
+        items.some(function (t) {
+          return t.id === id;
+        })
+      )
+        show(id);
+    });
+    return h('div', { class: 'mp-tabbed' }, bar, panels);
   }
 
   /**
-   * One project. opts: { categories, act ({ decide, withdraw, request }),
-   * readOnly }. A mentor sees "Approve"; the mentee sees the form.
+   * Who of the project used what of its one budget, when more than one
+   * person shares it: expenses approved or paid, those waiting, and on the
+   * Compute Cluster the euros their jobs spent and the hours on each GPU.
+   */
+  function split(p, withCluster) {
+    var order = p.byPerson || [];
+    if (order.length < 2) return null;
+    var hoursOf = function (c) {
+      var list = Object.keys(c.hours)
+        .filter(function (k) {
+          return c.hours[k] > 0;
+        })
+        .map(function (k) {
+          return c.hours[k] + ' h ' + k.toUpperCase();
+        });
+      return list.length ? list.join(', ') : '';
+    };
+    return h(
+      'section',
+      { class: 'mp-split', 'aria-label': 'Who used what' },
+      h('h3', null, 'Who used what'),
+      h(
+        'p',
+        { class: 'mp-hint' },
+        'One budget for the whole project: this is only the count, nobody has a share of their own.'
+      ),
+      h(
+        'table',
+        { class: 'mp-split-table' },
+        h(
+          'thead',
+          null,
+          h(
+            'tr',
+            null,
+            h('th', { scope: 'col' }, 'Person'),
+            h('th', { scope: 'col' }, 'Expenses'),
+            withCluster ? h('th', { scope: 'col' }, 'Compute Cluster') : null
+          )
+        ),
+        h(
+          'tbody',
+          null,
+          order.map(function (r) {
+            var c = withCluster ? r.cluster : null;
+            return h(
+              'tr',
+              null,
+              h('th', { scope: 'row' }, r.name),
+              h(
+                'td',
+                null,
+                money(r.spent),
+                r.waiting
+                  ? h('span', { class: 'mp-split-sub' }, money(r.waiting) + ' waiting')
+                  : null
+              ),
+              withCluster
+                ? h(
+                    'td',
+                    null,
+                    c ? money(c.usedCents) : '—',
+                    c && hoursOf(c) ? h('span', { class: 'mp-split-sub' }, hoursOf(c)) : null,
+                    c && c.running
+                      ? h('span', { class: 'mp-split-sub' }, c.running + ' running now')
+                      : null,
+                    r.gpu
+                      ? h('span', { class: 'mp-split-sub' }, money(r.gpu) + ' of budget asked for')
+                      : null
+                  )
+                : null
+            );
+          })
+        )
+      )
+    );
+  }
+
+  /**
+   * One project, whole: its people, its money and GPU hours, then the tabs.
+   * opts: { categories, act ({ decide, withdraw, request }), readOnly, orfeo,
+   * orfeoPanel (the ORFEO tab's content), tools (the Tools tab's), toolsAsked
+   * (the mentor's mentees asking for tools) }.
    */
   function project(p, opts) {
     var act = opts.readOnly ? null : opts.act;
-    var plural = function (word, list) {
-      return word + (list.length > 1 ? 's' : '') + ': ' + list.join(', ');
+    var mentee = p.role === 'mentee';
+    var people = function (word, list) {
+      return list.length ? word + (list.length > 1 ? 's ' : ' ') + list.join(', ') : null;
     };
-    var who = plural('Mentee', p.mentees) + ' · ' + plural('Mentor', p.mentors);
-    var list = p.requests.length
-      ? h(
-          'ul',
-          { class: 'rs-requests' },
-          p.requests.map(function (r) {
-            return request(r, opts.categories, act, {});
-          })
-        )
-      : h(
-          'p',
-          { class: 'rs-muted' },
-          p.mentees.length > 1 ? 'Nobody has asked for anything yet.' : 'No requests yet.'
-        );
     var waiting = p.requests.filter(function (r) {
       return r.canDecide;
     }).length;
+    var requestsBody = [];
+    if (opts.toolsAsked) requestsBody.push(opts.toolsAsked);
+    if (p.canRequest && act)
+      requestsBody.push(composer(p, opts.categories, act.request, opts.orfeo));
+    requestsBody.push(requestLists(p, opts.categories, act, mentee, opts.orfeo));
+    var items = [
+      {
+        id: 'requests',
+        label: mentee ? 'Requests' : 'Requests to approve',
+        count: waiting || null,
+        body: requestsBody,
+      },
+    ];
+    if (opts.orfeoPanel)
+      items.push({ id: 'orfeo', label: 'Compute Cluster', body: opts.orfeoPanel });
+    if (opts.tools) items.push({ id: 'tools', label: 'Tools', body: opts.tools });
     return h(
       'section',
-      { class: 'panel rs-project' },
+      { class: 'mp-project' },
       h(
-        'div',
-        { class: 'rs-project-head' },
-        h('span', { class: 'rs-eyebrow' }, p.role === 'mentor' ? 'You mentor' : 'Your project'),
+        'header',
+        { class: 'mp-project-head' },
+        h('p', { class: 'mp-role' }, mentee ? 'Your project' : 'You mentor'),
         h('h2', null, p.title),
-        h('div', { class: 'rs-muted' }, who)
+        h(
+          'p',
+          { class: 'mp-people' },
+          [people('Mentee', p.mentees), people('Mentor', p.mentors)].filter(Boolean).join('. ')
+        )
       ),
-      budget(p.totals),
       h(
         'div',
-        { class: 'rs-columns' },
-        p.canRequest && act ? requestForm(p, opts.categories, act.request) : null,
-        h(
-          'div',
-          { class: 'rs-list' },
-          h(
-            'div',
-            { class: 'rs-guide' },
-            h('h3', null, 'How much to ask for'),
-            h(
-              'p',
-              null,
-              'We expect most grants to fall between $50 and $100 for initial experiments to develop your proof of concept, then up to $500 once you have evidence of initial traction (a strong proof of concept or promising preliminary results). We encourage you to submit a separate request for each of these stages.'
-            )
-          ),
-          h(
-            'h3',
-            null,
-            p.role === 'mentor'
-              ? waiting
-                ? 'To approve · ' + waiting
-                : 'Requests'
-              : p.mentees.length > 1
-              ? 'The project’s requests'
-              : 'Your requests'
-          ),
-          list
-        )
-      )
+        { class: 'mp-balances' },
+        budget(p.totals, opts.orfeo && p.orfeo ? p.orfeo.approvedCents + p.orfeo.askedCents : 0),
+        opts.orfeo ? gpuBalance(p, opts.orfeo) : null
+      ),
+      split(p, Boolean(opts.orfeo)),
+      tabs(items, opts.idPrefix)
     );
   }
 
@@ -402,6 +822,114 @@
    * The services of the association (Zoom, Claude…), as cards.
    * `onAccess(serviceId)` returns a promise; without it, read-only.
    */
+  /**
+   * One service of the association (Zoom, Claude…), as a card: what it is,
+   * how to get it, where its access stands, and the button to ask for it.
+   */
+  function serviceCard(s, onAccess, emailHint) {
+    var foot = h('div', { class: 'rs-service-foot' });
+    if (s.link) {
+      foot.appendChild(
+        h(
+          'a',
+          {
+            class: 'btn btn-outline btn-sm',
+            href: s.link,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          },
+          'Open'
+        )
+      );
+    }
+    if (s.access) {
+      var mine = s.mine;
+      if (mine) {
+        foot.appendChild(
+          h(
+            'span',
+            {
+              class:
+                'rs-pill ' +
+                (mine.status === 'done'
+                  ? 'is-ok'
+                  : mine.status === 'declined'
+                  ? 'is-no'
+                  : mine.status === 'mentor'
+                  ? 'is-wait'
+                  : 'is-board'),
+            },
+            ACCESS[mine.status] || mine.status
+          )
+        );
+      }
+      if ((!mine || ['pending', 'mentor'].indexOf(mine.status) < 0) && onAccess) {
+        var ask = h(
+          'button',
+          { type: 'button', class: 'btn btn-primary btn-sm' },
+          mine ? 'Ask again' : 'Request access'
+        );
+        ask.addEventListener('click', function () {
+          if (!s.askEmail) {
+            busy(ask, function () {
+              return onAccess(s.id, {});
+            }).catch(function () {});
+            return;
+          }
+          // The account to add: theirs to choose, the Discord one offered.
+          var email = h('input', {
+            class: 'form-input is-compact',
+            type: 'email',
+            autocomplete: 'email',
+            placeholder: 'you@example.org',
+            value: emailHint || '',
+            'aria-label': 'Email for ' + s.name,
+          });
+          var send = h('button', { type: 'submit', class: 'btn btn-primary btn-sm' }, 'Send');
+          var cancel = h('button', { type: 'button', class: 'btn btn-outline btn-sm' }, 'Cancel');
+          var form = h(
+            'form',
+            { class: 'rs-access-form', novalidate: true },
+            h(
+              'label',
+              { class: 'rs-muted' },
+              'The email of the ' + s.name + ' account to add',
+              email
+            ),
+            h('div', { class: 'rs-actions' }, send, cancel)
+          );
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (!email.value.trim()) {
+              email.focus();
+              return;
+            }
+            busy(send, function () {
+              return onAccess(s.id, { email: email.value.trim() });
+            }).catch(function () {});
+          });
+          cancel.addEventListener('click', function () {
+            form.replaceWith(ask);
+          });
+          ask.replaceWith(form);
+          email.focus();
+        });
+        foot.appendChild(ask);
+      }
+    }
+    return h(
+      'article',
+      { class: 'rs-service' },
+      h('h3', null, s.name),
+      s.description ? h('p', { class: 'rs-service-text' }, s.description) : null,
+      s.how ? h('p', { class: 'rs-service-how' }, s.how) : null,
+      s.mine && s.mine.note
+        ? h('p', { class: 'rs-said' }, (s.mine.by || 'Direttivo') + ': “' + s.mine.note + '”')
+        : null,
+      foot.childNodes.length ? foot : null
+    );
+  }
+
   function services(list, onAccess, emailHint) {
     if (!list || !list.length) return null;
     return h(
@@ -421,111 +949,7 @@
         'div',
         { class: 'rs-service-grid' },
         list.map(function (s) {
-          var foot = h('div', { class: 'rs-service-foot' });
-          if (s.link) {
-            foot.appendChild(
-              h(
-                'a',
-                {
-                  class: 'btn btn-outline btn-sm',
-                  href: s.link,
-                  target: '_blank',
-                  rel: 'noopener noreferrer',
-                },
-                'Open'
-              )
-            );
-          }
-          if (s.access) {
-            var mine = s.mine;
-            if (mine) {
-              foot.appendChild(
-                h(
-                  'span',
-                  {
-                    class:
-                      'rs-pill ' +
-                      (mine.status === 'done'
-                        ? 'is-ok'
-                        : mine.status === 'declined'
-                        ? 'is-no'
-                        : mine.status === 'mentor'
-                        ? 'is-wait'
-                        : 'is-board'),
-                  },
-                  ACCESS[mine.status] || mine.status
-                )
-              );
-            }
-            if ((!mine || ['pending', 'mentor'].indexOf(mine.status) < 0) && onAccess) {
-              var ask = h(
-                'button',
-                { type: 'button', class: 'btn btn-primary btn-sm' },
-                mine ? 'Ask again' : 'Request access'
-              );
-              ask.addEventListener('click', function () {
-                if (!s.askEmail) {
-                  busy(ask, function () {
-                    return onAccess(s.id, {});
-                  }).catch(function () {});
-                  return;
-                }
-                // The account to add: theirs to choose, the Discord one offered.
-                var email = h('input', {
-                  class: 'form-input is-compact',
-                  type: 'email',
-                  autocomplete: 'email',
-                  placeholder: 'you@example.org',
-                  value: emailHint || '',
-                  'aria-label': 'Email for ' + s.name,
-                });
-                var send = h('button', { type: 'submit', class: 'btn btn-primary btn-sm' }, 'Send');
-                var cancel = h(
-                  'button',
-                  { type: 'button', class: 'btn btn-outline btn-sm' },
-                  'Cancel'
-                );
-                var form = h(
-                  'form',
-                  { class: 'rs-access-form', novalidate: true },
-                  h(
-                    'label',
-                    { class: 'rs-muted' },
-                    'The email of the ' + s.name + ' account to add',
-                    email
-                  ),
-                  h('div', { class: 'rs-actions' }, send, cancel)
-                );
-                form.addEventListener('submit', function (e) {
-                  e.preventDefault();
-                  if (!email.value.trim()) {
-                    email.focus();
-                    return;
-                  }
-                  busy(send, function () {
-                    return onAccess(s.id, { email: email.value.trim() });
-                  }).catch(function () {});
-                });
-                cancel.addEventListener('click', function () {
-                  form.replaceWith(ask);
-                });
-                ask.replaceWith(form);
-                email.focus();
-              });
-              foot.appendChild(ask);
-            }
-          }
-          return h(
-            'article',
-            { class: 'rs-service' },
-            h('h3', null, s.name),
-            s.description ? h('p', { class: 'rs-service-text' }, s.description) : null,
-            s.how ? h('p', { class: 'rs-service-how' }, s.how) : null,
-            s.mine && s.mine.note
-              ? h('p', { class: 'rs-said' }, (s.mine.by || 'Direttivo') + ': “' + s.mine.note + '”')
-              : null,
-            foot.childNodes.length ? foot : null
-          );
+          return serviceCard(s, onAccess, emailHint);
         })
       )
     );
@@ -592,10 +1016,17 @@
     day: day,
     pill: pill,
     budget: budget,
+    track: track,
     trail: trail,
+    tabs: tabs,
     request: request,
+    split: split,
     project: project,
     services: services,
+    serviceCard: serviceCard,
+    accessLabel: function (status) {
+      return ACCESS[status] || status;
+    },
     accessToDecide: accessToDecide,
   };
 })();

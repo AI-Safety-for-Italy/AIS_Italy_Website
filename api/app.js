@@ -24,6 +24,8 @@ const ROUTES = {
   highlights: require('../server/routes/app/highlights'),
   'local-groups': require('../server/routes/app/local-groups'),
   members: require('../server/routes/app/members'),
+  // The monitor on ORFEO and the mentees' checker, each with a token.
+  orfeo: require('../server/routes/app/orfeo'),
   // The page of the mentees and mentors (/mentee/), with a session of its
   // own, never one of /app/: here only to save a function.
   mentee: require('../server/routes/app/mentee'),

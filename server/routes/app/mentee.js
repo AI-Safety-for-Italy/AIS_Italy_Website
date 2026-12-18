@@ -3,18 +3,26 @@
 // Under /api/app/ only because the hosting plan counts functions (api/app.js):
 // it takes no session of /app/, and gives none.
 //   GET                                       -> what /mentee/ shows; 401 signed out
+//   GET    ?guide=<page>                      -> a page of the Compute Cluster guide
+//   GET    ?polls=1                           -> my time polls (server/mentee-polls.js)
+//   GET    ?poll=<id>                         -> one of them, with its answers
+//   POST   ?action=poll-create { title, durationMinutes, timezone, slots, … }
+//   POST   ?action=poll-change { id, status? | slotId? | unschedule? }
+//   POST   ?action=poll-delete { id }
 //   POST   ?action=request { matchId, title, category, amount, reason, link? }
 //   POST   ?action=withdraw { id }            -> the mentee takes a request back
 //   POST   ?action=decide { id, approve, note? }  -> a mentor's answer
 //   POST   ?action=access { serviceId, note?, email? } -> asks for a service
 //   POST   ?action=access-decide { id, approve, note? } -> a mentor's answer to it
+//   POST   ?action=orfeo-token { project? }   -> a new token for the ORFEO checker; + orfeoToken
 //   POST   ?action=logout                     -> signs out, on every device
 //   POST   ?action=dev { name, side, email }  -> local development only
 // Signing in is a trip to Discord: /api/discord?flow=mentee.
-const { route, sendJson, readJson, getQuery, HttpError } = require('../../http');
+const { route, sendJson, readJson, getQuery, siteUrl, HttpError } = require('../../http');
 const menteeAuth = require('../../mentee-auth');
 const permissions = require('../../permissions');
 const resources = require('../../resources');
+const menteePolls = require('../../mentee-polls');
 
 /** Local development: a stand-in for Discord, as /app/ has one. */
 async function devSignIn(res, body) {
@@ -42,6 +50,11 @@ module.exports = route({
   async GET(req, res) {
     const mentee = await menteeAuth.requireMentee(req);
     res.setHeader('Cache-Control', 'no-store');
+    const { guide, polls, poll } = getQuery(req);
+    if (guide !== undefined)
+      return sendJson(res, 200, await resources.clusterGuide(mentee, guide, siteUrl(req)));
+    if (polls !== undefined) return sendJson(res, 200, await menteePolls.list(mentee));
+    if (poll !== undefined) return sendJson(res, 200, await menteePolls.get(mentee, poll));
     sendJson(res, 200, await resources.menteeView(mentee));
   },
   async POST(req, res) {
@@ -65,6 +78,12 @@ module.exports = route({
     else if (action === 'decide')
       sendJson(res, 200, await resources.mentorDecide(mentee, body.id, body));
     else if (action === 'access') sendJson(res, 200, await resources.requestAccess(mentee, body));
+    else if (action === 'orfeo-token') sendJson(res, 200, await resources.orfeoToken(mentee, body));
+    else if (action === 'poll-create') sendJson(res, 201, await menteePolls.create(mentee, body));
+    else if (action === 'poll-change')
+      sendJson(res, 200, await menteePolls.change(mentee, body.id, body));
+    else if (action === 'poll-delete')
+      sendJson(res, 200, await menteePolls.remove(mentee, body.id));
     else if (action === 'access-decide')
       sendJson(res, 200, await resources.mentorAccess(mentee, body.id, body));
     else throw new HttpError(400, 'Unknown action');
