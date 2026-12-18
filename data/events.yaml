@@ -110,8 +110,8 @@ upcoming_events:
     # announced. The `hero` block holds what that card says.
     featured: true
     # Used by the announcement bar only when data/global.yaml lists no announcements.
-    teaser: 'Mentorship: selections under way · first edition from 15 December'
-    teaser_it: 'Mentorship: selezioni in corso · prima edizione dal 15 dicembre'
+    teaser: 'Mentorship: selections under way · first edition from 22 December'
+    teaser_it: 'Mentorship: selezioni in corso · prima edizione dal 22 dicembre'
     hero:
       label: 'Selections under way'
       label_it: 'Selezioni in corso'
@@ -124,8 +124,8 @@ upcoming_events:
       lines:
         - text: 'Applications closed · matches published on 8 December'
           text_it: "Candidature chiuse · abbinamenti pubblicati l'8 dicembre"
-        - text: 'First edition, 15 December 2026 – 15 March 2027'
-          text_it: 'Prima edizione, 15 dicembre 2026 – 15 marzo 2027'
+        - text: 'First edition, 22 December 2026 – 31 March 2027'
+          text_it: 'Prima edizione, 22 dicembre 2026 – 31 marzo 2027'
       summary: 'The program connects people who want to enter the field of AI safety, ethics and governance with people who already work in it, in Italy and abroad.'
       summary_it: "Il programma mette in contatto chi vuole entrare nel campo della sicurezza, dell'etica e della governance dell'intelligenza artificiale con persone che ci lavorano già, in Italia e all'estero."
       # Optional: a short line on an orange background, under the summary.
@@ -145,8 +145,8 @@ upcoming_events:
       secondary_link: '/form/?f=expression-of-interest'
     title: 'AI Safety for Italy Mentorship Program'
     title_it: 'Programma di mentorship AI Safety for Italy'
-    date: 'First edition, 15 December 2026 – 15 March 2027'
-    date_it: 'Prima edizione, 15 dicembre 2026 – 15 marzo 2027'
+    date: 'First edition, 22 December 2026 – 31 March 2027'
+    date_it: 'Prima edizione, 22 dicembre 2026 – 31 marzo 2027'
     status: 'Selections under way'
     status_it: 'Selezioni in corso'
     # Official wording from the mentorship team, kept in sync with data/mentorship.yaml.
