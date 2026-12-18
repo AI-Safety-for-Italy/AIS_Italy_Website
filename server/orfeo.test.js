@@ -473,6 +473,84 @@ test('a GPU job the checker did not declare is pinged once; a declared one is no
   assert.equal(p.orfeo.undeclared, 1);
 });
 
+test('CPU-only jobs: shown but free at cpuPrice 0, counted and pinged once it is set', async () => {
+  const dora = await direttivo();
+  const token = await ginoOnOrfeo();
+  await grantHours(dora, 10); // €25
+  const settingsBody = (cpuPrice) => ({
+    prices: { v100: '0.5', a100: '1.2', h100: '2.5' },
+    cpuPrice,
+    warnPct: 80,
+  });
+  assert.equal((await orfeo.settings()).cpuPrice, 0);
+  const res = await call(orfeoApi, {
+    method: 'POST',
+    url: '/api/app/orfeo?action=declare',
+    token,
+    body: { jobId: '3001', gpus: 0, cpus: 8, minutes: 120 },
+  });
+  assert.equal(res.statusCode, 200);
+  const declared = await db.query(`select cpus from orfeo_declared where job_id = '3001'`);
+  assert.equal(declared.rows[0].cpus, 8);
+  const old = '2026-12-01T09:00:00';
+  // 8 cores, 1 h of 2 h: 8 core-hours used, 8 more booked, each.
+  const cpuJob = (jobId) =>
+    job({ jobId, submit: old, partition: 'EPYC', allocTres: 'cpu=8,mem=8G' });
+  const report = { jobs: [cpuJob('3001'), cpuJob('3002')] };
+  await resources.orfeoIngest(report);
+  const board = async () => (await resources.boardView(dora)).projects.find((x) => x.id === ADA());
+  let p = (await board()).orfeo;
+  assert.equal(p.cpuHours, 16);
+  assert.deepEqual(
+    [p.cpu.used, p.cpu.reserved, p.cpu.usedCents, p.cpu.reservedCents],
+    [16, 16, 0, 0]
+  );
+  assert.deepEqual([p.usedCents, p.reservedCents, p.level, p.undeclared], [0, 0, 'ok', 0]);
+  const undeclared = async () =>
+    (await db.query(`select mark from orfeo_alerts where kind = 'undeclared'`)).rows.map(
+      (r) => r.mark
+    );
+  assert.deepEqual(await undeclared(), []);
+
+  // The price: checked, and an older page that leaves it out keeps it.
+  await rejects(resources.orfeoBoard(dora, 'orfeo-settings', settingsBody('x')), 400);
+  await rejects(resources.orfeoBoard(dora, 'orfeo-settings', settingsBody('11')), 400);
+  await rejects(resources.orfeoBoard(dora, 'orfeo-settings', settingsBody('-1')), 400);
+  await resources.orfeoBoard(dora, 'orfeo-settings', settingsBody('0,5'));
+  assert.equal((await orfeo.settings()).cpuPrice, 50);
+  await resources.orfeoBoard(dora, 'orfeo-settings', settingsBody(undefined));
+  assert.equal((await orfeo.settings()).cpuPrice, 50);
+  await resources.orfeoBoard(dora, 'orfeo-settings', settingsBody('1'));
+  assert.equal((await orfeo.settings()).cpuPrice, 100);
+
+  // At €1 a core-hour: €16 used, €16 booked, of €25: the jobs may go over.
+  await resources.orfeoIngest(report);
+  p = (await board()).orfeo;
+  assert.deepEqual([p.cpu.usedCents, p.cpu.reservedCents], [1600, 1600]);
+  assert.deepEqual([p.usedCents, p.reservedCents, p.level], [1600, 1600, 'risk']);
+  assert.equal(p.undeclared, 1);
+  assert.equal(p.people.find((x) => x.username === 'gino_o').usedCents, 1600);
+  // The undeclared CPU job is pinged; the declared one is not.
+  assert.deepEqual(await undeclared(), ['3002']);
+  const me = await call(orfeoApi, { url: '/api/app/orfeo?view=me', token });
+  assert.equal(me.body.cpuPrice, 100);
+  assert.equal(me.body.cpu.usedCents, 1600);
+  assert.equal(me.body.myUsedCents, 1600);
+  // The guide's price table has the CPU core.
+  const g = await gino();
+  const page = (await resources.clusterGuide(g, 'gpus-and-prices', '')).page.html;
+  assert.match(page, /CPU core<\/th>.*€1\.00/);
+
+  // Back to 0: CPU time is not counted again.
+  await resources.orfeoBoard(dora, 'orfeo-settings', settingsBody('0'));
+  p = (await board()).orfeo;
+  assert.deepEqual([p.usedCents, p.level, p.undeclared], [0, 'ok', 0]);
+  assert.match(
+    (await resources.clusterGuide(g, 'gpus-and-prices', '')).page.html,
+    /CPU time .* is not counted/
+  );
+});
+
 test('the monitor’s door needs its token; the checker’s needs the mentee’s', async () => {
   const token = await ginoOnOrfeo();
   let res = await call(orfeoApi, { url: '/api/app/orfeo?view=pool' });
@@ -546,8 +624,10 @@ test('the Compute Cluster guide: for /mentee/ while shown, always for the dirett
   const g = await gino();
   const page = await resources.clusterGuide(g, 'gpus-and-prices', 'https://www.ais4i.it');
   assert.equal(page.page.slug, 'gpus-and-prices');
-  assert.equal(page.pages.length, 8);
-  assert.equal(page.prev.slug, 'first-job');
+  // The pages and their order are cluster-guide.js's (PAGES).
+  const { PAGES } = require('./cluster-guide');
+  assert.equal(page.pages.length, PAGES.length);
+  assert.equal(page.prev.slug, PAGES[PAGES.indexOf('gpus-and-prices') - 1]);
   // The prices come from the settings, the table from the server.
   assert.match(page.page.html, /<table class="cg-table">/);
   assert.match(page.page.html, /€2\.50/);
@@ -745,7 +825,7 @@ test('the guide editor: new pages, their order, deleting, restoring', async () =
   assert.equal(src.slug, 'job-arrays-2');
   await rejects(resources.guideEdit(dora, 'guide-new', { title: '  ' }), 400);
   let slugs = (await resources.clusterGuide(g, '', '')).pages.map((p) => p.slug);
-  assert.equal(slugs.length, 10);
+  assert.equal(slugs.length, require('./cluster-guide').PAGES.length + 2);
   assert.deepEqual(slugs.slice(-3), ['help', 'job-arrays', 'job-arrays-2']);
 
   // Moved: swapped with the one before or after; nothing past the ends.

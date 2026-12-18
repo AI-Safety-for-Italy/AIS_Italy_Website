@@ -28,3 +28,4 @@ You log in over SSH to a shared machine, the *login node*. From there you never 
 1. [Get an account](#account).
 2. [Install the checker](#checker).
 3. [Run your first job](#first-job).
+4. Read the [rules and good practices](#rules), and, if you work with an AI agent, [AI agents on the cluster](#ai-agents).

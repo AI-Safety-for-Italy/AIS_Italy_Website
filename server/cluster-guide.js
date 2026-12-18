@@ -21,9 +21,10 @@ const PAGES = [
   'account',
   'checker',
   'first-job',
+  'rules',
   'gpus-and-prices',
   'budget',
-  'rules',
+  'ai-agents',
   'help',
 ];
 
@@ -94,10 +95,21 @@ function pricesTable(vars) {
       )}</code></td><td>${eur}</td><td>${hundred}</td></tr>`;
     })
     .join('');
+  // CPU-only jobs: a price per core-hour, or not counted at all (cpuPrice 0).
+  const cpu = Number.isInteger(vars.cpuPrice) && vars.cpuPrice > 0 ? vars.cpuPrice : 0;
+  const cpuRow = cpu
+    ? `<tr><th scope="row">CPU core</th><td>any CPU partition</td><td>€${(cpu / 100).toFixed(
+        2
+      )}</td><td>${Math.round((10000 / cpu) * 10) / 10} core-hours</td></tr>`
+    : '';
+  const cpuNote = cpu
+    ? '<p>A job without GPUs costs its CPU cores × its hours, at the CPU core price.</p>'
+    : '<p>CPU time (jobs without GPUs) is not counted against the budget.</p>';
   return (
-    '<table class="cg-table"><thead><tr><th scope="col">GPU</th><th scope="col">Partition</th>' +
+    `<table class="cg-table"><thead><tr><th scope="col">${cpu ? 'Resource' : 'GPU'}</th>` +
+    '<th scope="col">Partition</th>' +
     '<th scope="col">Price an hour</th><th scope="col">€100 buys</th></tr></thead>' +
-    `<tbody>${rows}</tbody></table>`
+    `<tbody>${rows}${cpuRow}</tbody></table>${cpuNote}`
   );
 }
 
@@ -189,6 +201,7 @@ function varsOf(conf, site) {
   return {
     gpus: conf.gpus,
     prices: conf.prices,
+    cpuPrice: conf.cpuPrice || 0,
     account: conf.account || 'the account we give you',
     contactEmail: conf.contactEmail || 'the direttivo',
     supportUrl: conf.supportUrl || '',

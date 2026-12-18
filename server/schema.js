@@ -1316,6 +1316,9 @@ create table if not exists orfeo_declared (
   created_at timestamptz not null default now()
 );
 
+-- The CPU cores the checker declared (null: an older checker).
+alter table orfeo_declared add column if not exists cpus integer;
+
 create unique index if not exists orfeo_alerts_once
   on orfeo_alerts (project_key, gpu_type, kind, mark) where kind <> 'manual';
 `;

@@ -868,6 +868,15 @@
       });
     };
     var inputs = { v100: price('v100'), a100: price('a100'), h100: price('h100') };
+    // CPU-only jobs, per core-hour: 0 = shown, not counted.
+    var cpuPrice = h('input', {
+      class: 'form-input is-compact rs-cap-input',
+      inputmode: 'decimal',
+      name: 'cpu',
+      value: String((o.cpuPrice || 0) / 100),
+      title: '0 = CPU time is shown but not counted against the budget',
+      'aria-label': 'CPU core price in euros per core-hour, 0 for not counted',
+    });
     var account = h('input', {
       class: 'form-input is-compact or-account-input',
       value: o.account,
@@ -907,6 +916,7 @@
       h('label', { class: 'rs-inline' }, 'V100 €/h', inputs.v100),
       h('label', { class: 'rs-inline' }, 'A100 €/h', inputs.a100),
       h('label', { class: 'rs-inline' }, 'H100 €/h', inputs.h100),
+      h('label', { class: 'rs-inline' }, 'CPU core €/h', cpuPrice),
       h('label', { class: 'rs-inline' }, 'Slurm account', account),
       h('label', { class: 'rs-inline' }, 'Warn at %', warn),
       h('label', { class: 'rs-inline' }, 'Contact email', email),
@@ -921,6 +931,7 @@
         'orfeo-settings',
         {
           prices: { v100: inputs.v100.value, a100: inputs.a100.value, h100: inputs.h100.value },
+          cpuPrice: cpuPrice.value.trim() || '0',
           account: account.value,
           warnPct: Number(warn.value),
           contactEmail: email.value,

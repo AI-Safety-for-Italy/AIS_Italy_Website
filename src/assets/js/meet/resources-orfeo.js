@@ -77,6 +77,9 @@
       .map(function (g) {
         return hours(u.kinds[g.key].used) + ' ' + short(g.label);
       });
+    // CPU-only jobs, while CPU time is counted: their core-hours and their cost.
+    if (conf.cpuPrice > 0 && u.cpu && u.cpu.used > 0)
+      spent.push(hours(u.cpu.used) + ' CPU core (' + money(u.cpu.usedCents) + ')');
     box.appendChild(
       h(
         'div',
@@ -124,7 +127,10 @@
             ? h(
                 'span',
                 { class: 'or-warn' },
-                u.undeclared + ' GPU job' + (u.undeclared > 1 ? 's' : '') + ' without the checker.'
+                u.undeclared +
+                  (conf.cpuPrice > 0 ? ' job' : ' GPU job') +
+                  (u.undeclared > 1 ? 's' : '') +
+                  ' without the checker.'
               )
             : null
         )

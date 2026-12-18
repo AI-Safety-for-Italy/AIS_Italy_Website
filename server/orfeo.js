@@ -93,6 +93,8 @@ async function settings() {
     // Shown on /mentee/: off until the direttivo turns it on.
     visible: v.visible === true,
     prices,
+    // Cents per CPU core-hour of a CPU-only job: 0 = shown, not counted.
+    cpuPrice: Number.isInteger(v.cpuPrice) && v.cpuPrice >= 0 ? v.cpuPrice : 0,
     account: typeof v.account === 'string' ? v.account : '',
     // Whom the mentees write to about ORFEO: never the ORFEO helpdesk.
     contactEmail: typeof v.contactEmail === 'string' ? v.contactEmail : '',
@@ -123,6 +125,7 @@ function publicSettings(s) {
   return {
     gpus: GPUS.map((g) => ({ key: g.key, label: g.label, partition: g.partition })),
     prices: s.prices,
+    cpuPrice: s.cpuPrice,
     account: s.account,
     contactEmail: s.contactEmail,
     contactDiscord: s.contactDiscord,
@@ -133,18 +136,36 @@ function publicSettings(s) {
   };
 }
 
-/** The direttivo sets prices (euros per GPU hour), the account, the warning level. */
+/** A price in euros ("2.5", "2,50", "€2"), as cents; null when it is not one. */
+function eurosToCents(raw) {
+  const s = String(raw == null ? '' : raw)
+    .trim()
+    .replace(/^[$€]\s*/, '')
+    .replace(',', '.');
+  return /^\d{1,4}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : null;
+}
+
+/**
+ * The direttivo sets prices (euros per GPU hour, and per CPU core-hour: 0 =
+ * CPU time not counted), the account, the warning level.
+ */
 async function saveSettings(user, body = {}) {
   await access.authorize(user, 'resources_admin', { fresh: true });
   const prices = {};
   for (const g of GPUS) {
-    const raw = body.prices && body.prices[g.key];
-    const s = String(raw == null ? '' : raw)
-      .trim()
-      .replace(/^\$/, '');
-    if (!/^\d{1,4}(\.\d{1,2})?$/.test(s))
-      throw new HttpError(400, `${g.label}: enter a price in euros per GPU hour`);
-    prices[g.key] = Math.round(Number(s) * 100);
+    const c = eurosToCents(body.prices && body.prices[g.key]);
+    if (c == null) throw new HttpError(400, `${g.label}: enter a price in euros per GPU hour`);
+    prices[g.key] = c;
+  }
+  // Left out (an older page): the price stays as it is.
+  let cpuPrice = (await settings()).cpuPrice;
+  if (body.cpuPrice != null && String(body.cpuPrice).trim() !== '') {
+    cpuPrice = eurosToCents(body.cpuPrice);
+    if (cpuPrice == null || cpuPrice > 1000)
+      throw new HttpError(
+        400,
+        'CPU core: enter a price in euros per core-hour, up to €10 (0 = not counted)'
+      );
   }
   const account = String(body.account || '').trim();
   if (account && !/^[A-Za-z0-9_.-]{1,40}$/.test(account))
@@ -168,8 +189,16 @@ async function saveSettings(user, body = {}) {
   const warnPct = Number(body.warnPct);
   if (!Number.isInteger(warnPct) || warnPct < 10 || warnPct > 100)
     throw new HttpError(400, 'The warning level is a percentage between 10 and 100');
-  await writeSettings({ prices, account, warnPct, contactEmail, contactDiscord, supportUrl });
-  await audit.record(user, 'orfeo-settings', null, { prices, account, warnPct });
+  await writeSettings({
+    prices,
+    cpuPrice,
+    account,
+    warnPct,
+    contactEmail,
+    contactDiscord,
+    supportUrl,
+  });
+  await audit.record(user, 'orfeo-settings', null, { prices, cpuPrice, account, warnPct });
 }
 
 /** A direttivo member asks to be told of the pings (or stops). */
@@ -232,15 +261,17 @@ async function usageOf(projectKeys, s = null) {
          coalesce(sum(gpus * greatest(coalesce(timelimit_s, 0) - elapsed_s, 0))
            filter (where state = any($2::text[])), 0)::float / 3600 as reserved,
          coalesce(sum(cpus * elapsed_s) filter (where gpus = 0), 0)::float / 3600 as cpu,
+         coalesce(sum(cpus * greatest(coalesce(timelimit_s, 0) - elapsed_s, 0))
+           filter (where gpus = 0 and state = any($2::text[])), 0)::float / 3600 as cpu_reserved,
          count(*) filter (where state = 'RUNNING')::int as running,
          count(*) filter (where state = 'PENDING')::int as pending,
-         count(*) filter (where gpus > 0 and not exists
+         count(*) filter (where (gpus > 0 or ($3::int > 0 and cpus > 0)) and not exists
            (select 1 from orfeo_declared d where d.job_id = split_part(orfeo_jobs.job_id, '_', 1)
               and d.username = orfeo_jobs.username))::int
            as undeclared
        from orfeo_jobs where project_key = any($1::text[])
        group by project_key, coalesce(gpu_type, '')`,
-      [projectKeys, LIVE]
+      [projectKeys, LIVE, conf.cpuPrice]
     ),
     db.query(
       `select a.username, a.status, a.project_key, a.person_key, u.name from orfeo_accounts a
@@ -254,13 +285,14 @@ async function usageOf(projectKeys, s = null) {
     db.query(
       `select j.project_key, j.username, coalesce(j.gpu_type, '') as gpu_type, u.name, a.person_key,
          coalesce(sum(j.gpus * j.elapsed_s), 0)::float / 3600 as used,
+         coalesce(sum(j.cpus * j.elapsed_s) filter (where j.gpus = 0), 0)::float / 3600 as cpu,
          count(*) filter (where j.state = 'RUNNING')::int as running
        from orfeo_jobs j
        left join orfeo_accounts a on a.username = j.username
        left join resource_users u on u.id = a.resource_user_id
-       where j.project_key = any($1::text[]) and j.gpus > 0
+       where j.project_key = any($1::text[]) and (j.gpus > 0 or $2::int > 0)
        group by j.project_key, j.username, coalesce(j.gpu_type, ''), u.name, a.person_key`,
-      [projectKeys]
+      [projectKeys, conf.cpuPrice]
     ),
     // Given straight by the direttivo, from the GPU pool.
     db.query(
@@ -295,6 +327,18 @@ async function usageOf(projectKeys, s = null) {
       t.usedCents += kinds[g.key].usedCents;
       t.reservedCents += kinds[g.key].reservedCents;
     }
+    // CPU-only jobs: core-hours, counted at cpuPrice (0: shown, not counted).
+    const cpuUsed = rows.reduce((n, r) => n + r.cpu, 0);
+    const cpuReserved = rows.reduce((n, r) => n + r.cpu_reserved, 0);
+    const cpu = {
+      price: conf.cpuPrice,
+      used: round(cpuUsed),
+      reserved: round(cpuReserved),
+      usedCents: Math.round(cpuUsed * conf.cpuPrice),
+      reservedCents: Math.round(cpuReserved * conf.cpuPrice),
+    };
+    t.usedCents += cpu.usedCents;
+    t.reservedCents += cpu.reservedCents;
     t.leftCents = t.approvedCents - t.usedCents;
     t.freeCents = Math.max(0, t.leftCents - t.reservedCents);
     for (const g of GPUS) {
@@ -302,11 +346,13 @@ async function usageOf(projectKeys, s = null) {
       kinds[g.key].hoursFree = price ? round(t.freeCents / price) : 0;
       kinds[g.key].hoursApproved = price ? round(t.approvedCents / price) : 0;
     }
+    cpu.hoursFree = conf.cpuPrice ? round(t.freeCents / conf.cpuPrice) : 0;
     out.set(key, {
       ...t,
       level: levelOf(t, conf.warnPct),
       kinds,
-      cpuHours: round(rows.reduce((n, r) => n + r.cpu, 0)),
+      cpu,
+      cpuHours: cpu.used,
       running: rows.reduce((n, r) => n + r.running, 0),
       pending: rows.reduce((n, r) => n + r.pending, 0),
       undeclared: rows.reduce((n, r) => n + r.undeclared, 0),
@@ -340,6 +386,7 @@ function peopleOf(rows, accounts, conf) {
         personKey,
         usedCents: 0,
         hours,
+        cpuHours: 0,
         running: 0,
       });
     }
@@ -350,6 +397,10 @@ function peopleOf(rows, accounts, conf) {
     const p = get(r.username, r.name, r.person_key || null);
     if (!p.name && r.name) p.name = r.name;
     p.running += r.running;
+    if (r.cpu > 0) {
+      p.cpuHours = round(p.cpuHours + r.cpu);
+      p.usedCents += Math.round(r.cpu * conf.cpuPrice);
+    }
     if (!(r.gpu_type in p.hours)) continue;
     p.hours[r.gpu_type] = round(p.hours[r.gpu_type] + r.used);
     p.usedCents += Math.round(r.used * conf.prices[r.gpu_type]);
@@ -588,9 +639,11 @@ const usd = (c) => `€${(c / 100).toFixed(2)}`;
 
 /** The project's budget in a line, with what its GPUs used. */
 function alertText(kind, u) {
-  const spent = GPUS.filter((g) => u.kinds[g.key].used > 0)
-    .map((g) => `${round(u.kinds[g.key].used)} h ${g.label}`)
-    .join(', ');
+  const bits = GPUS.filter((g) => u.kinds[g.key].used > 0).map(
+    (g) => `${round(u.kinds[g.key].used)} h ${g.label}`
+  );
+  if (u.cpu && u.cpu.usedCents > 0) bits.push(`${u.cpu.used} CPU core-hours`);
+  const spent = bits.join(', ');
   const on = spent ? ` (${spent})` : '';
   if (kind === 'unapproved')
     return `${usd(
@@ -703,24 +756,28 @@ async function checkAlerts({ origin, titles = new Map() } = {}) {
     await db.query('update orfeo_alerts set sent_to = $2 where id = $1', [fresh[0].id, n]);
     sent += 1;
   }
-  sent += await checkUndeclared({ origin, titles, watchers: s.watchers });
+  sent += await checkUndeclared({ origin, titles, watchers: s.watchers, cpuPrice: s.cpuPrice });
   return sent;
 }
 
 /**
  * GPU jobs submitted around the checker: seen for 10 minutes and more (the
  * checker declares a job right after sbatch answers) without a declaration.
- * One ping per job.
+ * CPU-only jobs too while CPU time costs something (cpuPrice). One ping per job.
  */
-async function checkUndeclared({ origin, titles = new Map(), watchers = [] }) {
+async function checkUndeclared({ origin, titles = new Map(), watchers = [], cpuPrice = 0 }) {
   const { rows } = await db.query(
-    `select j.job_id, j.username, j.project_key, j.gpu_type, j.gpus, j.state, j.timelimit_s
+    `select j.job_id, j.username, j.project_key, j.gpu_type, j.gpus, j.cpus, j.state,
+       j.timelimit_s
      from orfeo_jobs j
-     where j.gpus > 0 and j.submit_at < now() - interval '10 minutes'
+     where (j.gpus > 0 or ($1::int > 0 and j.cpus > 0))
+       -- From its start: srun/salloc declare once the allocation is granted.
+       and j.start_at is not null and j.start_at < now() - interval '10 minutes'
        and not exists (select 1 from orfeo_declared d
                        where d.job_id = split_part(j.job_id, '_', 1) and d.username = j.username)
        and not exists (select 1 from orfeo_alerts a where a.kind = 'undeclared'
-                       and a.mark = split_part(j.job_id, '_', 1))`
+                       and a.mark = split_part(j.job_id, '_', 1))`,
+    [cpuPrice]
   );
   let sent = 0;
   const seen = new Set();
@@ -737,22 +794,23 @@ async function checkUndeclared({ origin, titles = new Map(), watchers = [] }) {
         j.project_key,
         j.gpu_type || '',
         base,
-        { username: j.username, gpus: j.gpus, state: j.state },
+        { username: j.username, gpus: j.gpus, cpus: j.cpus, state: j.state },
       ]
     );
     if (!fresh.length) continue;
-    const g = GPU_LABEL[j.gpu_type] || 'GPU';
-    const line = `Job ${base} of ${j.username} (${
-      j.gpus
-    } × ${g}, ${j.state.toLowerCase()}) was submitted without the AIS4i checker, so nobody checked it against the budget approved.`;
+    const what =
+      j.gpus > 0 ? `${j.gpus} × ${GPU_LABEL[j.gpu_type] || 'GPU'}` : `${j.cpus} CPU cores`;
+    const line = `Job ${base} of ${
+      j.username
+    } (${what}, ${j.state.toLowerCase()}) was submitted without the AIS4i checker, so nobody checked it against the budget approved.`;
     const n = await tell(
       j.project_key,
       {
-        subject: 'Compute Cluster: a GPU job went round the checker',
+        subject: `Compute Cluster: a ${j.gpus > 0 ? 'GPU' : 'CPU'} job went round the checker`,
         lines: [
           line,
           '',
-          'Submit GPU jobs with `ais4i-orfeo sbatch` (the guide is on the mentee page). If this job does not fit your approved budget, cancel it with `scancel ' +
+          'Submit jobs with `ais4i-orfeo sbatch` (the guide is on the mentee page). If this job does not fit your approved budget, cancel it with `scancel ' +
             base +
             '`.',
           ...(origin ? [{ label: 'Mentee page', link: `${origin}/mentee/` }] : []),
@@ -1064,7 +1122,7 @@ async function hello(req, body = {}) {
   return { ok: true, username };
 }
 
-/** The checker declares a job it has just submitted. */
+/** The checker declares a job it has just submitted (cpus: optional, its CPU cores). */
 async function declare(req, body = {}) {
   const t = linked(await byToken(req));
   const id = String(body.jobId || '');
@@ -1072,10 +1130,12 @@ async function declare(req, body = {}) {
   const gpuType = GPU_KEYS.includes(body.gpuType) ? body.gpuType : null;
   const gpus = Math.max(0, Math.min(parseInt(body.gpus, 10) || 0, 10000));
   const minutes = Math.max(0, Math.min(parseInt(body.minutes, 10) || 0, 1000000));
+  const n = parseInt(body.cpus, 10);
+  const cpus = Number.isInteger(n) ? Math.max(0, Math.min(n, 100000)) : null;
   await db.query(
-    `insert into orfeo_declared (job_id, username, gpu_type, gpus, minutes)
-     values ($1, $2, $3, $4, $5) on conflict (job_id) do nothing`,
-    [id, t.username, gpuType, gpus, minutes]
+    `insert into orfeo_declared (job_id, username, gpu_type, gpus, minutes, cpus)
+     values ($1, $2, $3, $4, $5, $6) on conflict (job_id) do nothing`,
+    [id, t.username, gpuType, gpus, minutes, cpus]
   );
   return { ok: true };
 }
@@ -1102,6 +1162,8 @@ async function me(req) {
     leftCents: u.leftCents,
     freeCents: u.freeCents,
     kinds: u.kinds,
+    // CPU-only jobs: core-hours and their cost (0 cents while cpuPrice is 0).
+    cpu: u.cpu,
     running: u.running,
     pending: u.pending,
     // Their own share of what the project used.

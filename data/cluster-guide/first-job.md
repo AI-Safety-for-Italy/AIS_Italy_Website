@@ -53,14 +53,26 @@ ais4i-orfeo sbatch -q debug -t 00:10:00 job.sh
 
 ## Python environments
 
-Install Miniconda in your home directory and create environments **inside a job**, not on the login node: the login node is shared and slow for this. An environment built on one kind of node may not work on another.
+Install Miniconda in your home directory and create environments **inside a job**, not on the login node: the login node is shared, and nothing heavy runs there (see [Rules and good practices](#rules)). An environment built on one kind of node may not work on another.
 
 ## Interactive work
 
-For a shell on a GPU node, for a short while:
+For a shell on a GPU node, for a short while, go through the checker with `ais4i-orfeo srun`:
 
 ```
-srun -p GPU -A {{account}} --gpus=1 -c 8 --mem=32G -t 01:00:00 --pty bash
+ais4i-orfeo srun -p GPU --gpus=1 -t 00:30:00 --pty bash
 ```
 
-It spends the budget like any job, for as long as the shell stays open: close it when you are done.
+It takes the same options as `srun`: add `-A {{account}}`, `-c 8` or `--mem=32G` as you need. The checker first works out what the shell may cost, like for a batch job.
+
+`ais4i-orfeo salloc` does the same for `salloc`. On ORFEO, `salloc` gives you a shell back on the login node: the resources are used only by the `srun` commands you run inside it.
+
+```
+ais4i-orfeo salloc -p GPU --gpus=1 -t 00:30:00
+srun python test.py
+exit
+```
+
+An interactive job spends the budget like any job, for as long as it stays open, even if you do nothing: close it (`exit`) when you are done.
+
+> Plain `srun` and `salloc`, like plain `sbatch`, count as jobs without the checker: we are told, and they still spend the budget.

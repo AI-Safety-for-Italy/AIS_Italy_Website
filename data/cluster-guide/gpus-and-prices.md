@@ -6,6 +6,8 @@ Your project has one budget in euros. Each GPU spends it at its own price an hou
 
 A job costs **number of GPUs × hours × price**. Two H100 for three hours at the price above is six H100 hours.
 
+CPU time may count too: if the direttivo sets a price per CPU core-hour, the table shows it, and a job without GPUs costs **cores × hours × that price**. Either way, CPU jobs go through the checker like GPU jobs.
+
 ## Which GPU
 
 - **V100** (32 GB): small models, debugging, most evaluations. The cheapest; jobs on this partition last at most 18 hours.

@@ -10,6 +10,10 @@ Ask on the [Resources](/mentee/#resources) tab, under Requests: choose *GPU time
 
 The GPU budget counts against your project's overall budget, together with the other expenses.
 
+## CPU time
+
+Jobs without GPUs may count too. If the direttivo sets a price per CPU core-hour, a CPU job costs **cores × hours × that price**, and the checker counts it like a GPU job. The price table in [GPUs and prices](#gpus-and-prices) shows it when there is one.
+
 ## How we keep count
 
 A monitor reads the mentorship's jobs on ORFEO every few minutes and sends them to this site. Your project then has one of these states:
@@ -24,4 +28,4 @@ At the last three we write to the project's mentees on Discord, and the direttiv
 
 ## Jobs without the checker
 
-A GPU job submitted with plain `sbatch` still counts, and we are told. Use `ais4i-orfeo sbatch`: it is how you know a job fits before it starts.
+A job submitted with plain `sbatch`, `srun` or `salloc` still counts, and we are told. Use `ais4i-orfeo sbatch`, `ais4i-orfeo srun` and `ais4i-orfeo salloc`: they are how you know a job fits before it starts.
