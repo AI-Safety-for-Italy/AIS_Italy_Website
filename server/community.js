@@ -3129,6 +3129,8 @@ async function isFollowing(user) {
 }
 
 module.exports = {
+  searchServer,
+  discordPerson,
   LEVELS,
   listGroups,
   saveGroup,

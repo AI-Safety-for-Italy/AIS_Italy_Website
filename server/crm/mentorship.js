@@ -21,6 +21,7 @@ const crm = require('./crypto');
 const audit = require('./audit');
 const mentorsBuild = require('../mentors-build');
 const access = require('../access');
+const permissions = require('../permissions');
 
 const STATUSES = {
   mentor: [
@@ -582,6 +583,10 @@ async function person(user, perms, key, kind) {
       coMentors: kind === 'mentor' ? coNames : [],
     });
   }
+  const { rows: links } = await db.query(
+    'select discord_id, name_encrypted from crm_discord_links where person_key = $1',
+    [key]
+  );
   await audit.record(user, 'view-person', key, { kind });
   if (notes.length) await audit.record(user, 'view-note', key, { count: notes.length });
   return {
@@ -593,6 +598,9 @@ async function person(user, perms, key, kind) {
     sheets: sheetsView,
     notes,
     matches,
+    discord: links.length
+      ? { id: links[0].discord_id, name: crm.decrypt(links[0].name_encrypted, key) || '' }
+      : null,
     // The selection's own lines (who opened or scored them) stay out: the
     // board must not tell who reviewed whom.
     history: (await audit.recent({ subjectKey: key, limit: 60 }))
@@ -1233,6 +1241,54 @@ async function addNote(user, key, kind, body) {
   await audit.record(user, 'add-note', key, { kind });
 }
 
+// Lazy: community.js is the members board, needed only for these two.
+const community = () => require('../community');
+
+/** The server's accounts whose name starts with `query`: { bot, accounts }. */
+async function discordSearch(query) {
+  if (!permissions.botConfigured()) return { bot: false, accounts: [] };
+  const q = String(query || '')
+    .trim()
+    .slice(0, 80);
+  if (q.length < 2) return { bot: true, accounts: [] };
+  const found = await community().searchServer(q);
+  return { bot: true, accounts: found.map(community().discordPerson) };
+}
+
+/**
+ * Links a person of the board to a Discord account, so /mentee/ knows them
+ * (server/resources.js keysOf), or unlinks them (`discordId` null).
+ */
+async function setDiscord(user, key, kind, discordId) {
+  await find(key, kind);
+  if (!discordId) {
+    await db.query('delete from crm_discord_links where person_key = $1', [key]);
+    await audit.record(user, 'set-discord', key, { kind, action: 'unlink' });
+    return { discord: null };
+  }
+  const id = String(discordId);
+  if (!/^\d{5,25}$/.test(id)) throw new HttpError(400, 'Unknown Discord account');
+  const { rows: taken } = await db.query(
+    'select 1 from crm_discord_links where discord_id = $1 and person_key <> $2',
+    [id, key]
+  );
+  if (taken.length) throw new HttpError(409, 'Someone else on the board has this account');
+  const res = await permissions.bot(`/guilds/${process.env.DISCORD_GUILD_ID}/members/${id}`);
+  if (res.status === 404) throw new HttpError(404, 'Not on the Discord server');
+  if (!res.ok) throw new HttpError(502, 'Discord did not answer: try again in a moment');
+  const account = community().discordPerson(res.body);
+  const name = `${account.displayName} (@${account.username})`;
+  await db.query(
+    `insert into crm_discord_links (person_key, discord_id, name_encrypted, updated_by)
+     values ($1, $2, $3, $4)
+     on conflict (person_key) do update set discord_id = excluded.discord_id,
+       name_encrypted = excluded.name_encrypted, updated_by = excluded.updated_by, updated_at = now()`,
+    [key, id, crm.encrypt(name, key), user.kind === 'admin' ? null : user.id]
+  );
+  await audit.record(user, 'set-discord', key, { kind, action: 'link' });
+  return { discord: { id, name } };
+}
+
 /**
  * Pairs a selected mentor with a selected mentee on a track. `coMentors`: the
  * other mentors of the same project, paired with the mentee at once.
@@ -1420,4 +1476,6 @@ module.exports = {
   siteEntry,
   siteYaml,
   emails,
+  discordSearch,
+  setDiscord,
 };

@@ -11,6 +11,7 @@ const ACTIONS = new Set([
   'view-person',
   'set-status',
   'add-note',
+  'set-discord',
   'view-note',
   'set-match',
   'publish',

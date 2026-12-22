@@ -17,6 +17,7 @@ const sources = require('./crm/sources');
 const records = require('./crm/records');
 const menteeAuth = require('./mentee-auth');
 const resources = require('./resources');
+const mentorship = require('./crm/mentorship');
 const menteeApi = require('./routes/app/mentee');
 const boardApi = require('./routes/app/resources');
 
@@ -226,6 +227,27 @@ test('a Discord account linked on the members board finds its project without th
   );
   const g = await signIn('Gino', null, ['r-mentee']);
   assert.equal((await resources.menteeView(g)).projects[0].id, ADA());
+});
+
+test('an account linked on the board card finds the project, until unlinked', async () => {
+  const d = await direttivo();
+  process.env.DISCORD_BOT_TOKEN_AIS_TEAM_AREA = 't';
+  process.env.DISCORD_GUILD_ID = 'g';
+  permissions.setFetch(async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({ user: { id: '123456', username: 'gino' } }),
+  }));
+  const link = (discordId) => mentorship.setDiscord(d, GINO(), 'mentee', discordId);
+  assert.equal((await link('123456')).discord.name, 'gino (@gino)');
+  await rejects(mentorship.setDiscord(d, ADA(), 'mentor', '123456'), 409);
+  delete process.env.DISCORD_BOT_TOKEN_AIS_TEAM_AREA;
+  const row = await menteeAuth.upsert({ discordId: '123456', name: 'G', roles: ['r-mentee'] });
+  const g = { id: row.id, discordId: '123456', email: null, sides: { mentee: true } };
+  assert.equal((await resources.menteeView(g)).projects[0].id, ADA());
+  await link(null);
+  assert.equal((await resources.menteeView(g)).projects.length, 0);
 });
 
 // ── Asking ──────────────────────────────────────────────────────────────────
