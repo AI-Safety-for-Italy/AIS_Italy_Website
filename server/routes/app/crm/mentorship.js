@@ -8,6 +8,8 @@
 //   POST ?action=note    { key, kind, body }
 //   POST ?action=match   { mentorKey, menteeKey, track }
 //   POST ?action=end-match { id }
+//   GET  ?action=discord-search&q=…       -> { bot, accounts } of the Discord server
+//   POST ?action=discord { key, kind, discordId | null }  -> their account on /mentee/
 //   POST ?action=add { first_name, last_name, email, … }  -> a mentor to contact, by hand
 //   POST ?action=remove { recordId }      -> removes someone added by hand
 //   POST ?action=site { key, kind: 'mentor', bio?, photo?: JPEG data URL | null,
@@ -67,6 +69,10 @@ module.exports = route({
     }
     const { user, perms } = await door(req);
     const { key, kind, action } = getQuery(req);
+    if (action === 'discord-search') {
+      sendJson(res, 200, await mentorship.discordSearch(getQuery(req).q));
+      return;
+    }
     if (action === 'site-order') {
       sendJson(res, 200, await mentorship.siteGroups());
       return;
@@ -136,6 +142,10 @@ module.exports = route({
     }
     if (action === 'unpublish') {
       sendJson(res, 200, await mentorship.unpublish(user, body.key, body.kind));
+      return;
+    }
+    if (action === 'discord') {
+      sendJson(res, 200, await mentorship.setDiscord(user, body.key, body.kind, body.discordId));
       return;
     }
     if (action === 'site-order') {

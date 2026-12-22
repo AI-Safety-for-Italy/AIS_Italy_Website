@@ -10,7 +10,8 @@
 //   /mentee/ (api/app/mentee, server/mentee-auth.js): the mentees and mentors,
 //     signed in with their Discord roles, see their own projects only. Which
 //     projects are theirs comes from the board: their Discord account linked
-//     to a person key (community_members), or their verified Discord email.
+//     to a person key (their card on the mentorship board, or
+//     community_members), or their verified Discord email.
 //   /app/resources/ (api/app/resources): the direttivo, holding
 //     `resources_admin`, sees every project, approves what needs it, marks
 //     what was paid and sets the caps.
@@ -354,6 +355,11 @@ async function keysOf(mentee) {
     [mentee.discordId]
   );
   rows.forEach((r) => keys.add(r.person_key));
+  // Or linked by hand on their card (server/crm/mentorship.js).
+  const linked = await db.query('select person_key from crm_discord_links where discord_id = $1', [
+    mentee.discordId,
+  ]);
+  linked.rows.forEach((r) => keys.add(r.person_key));
   // The email Discord vouches for (discord.verify keeps verified ones only).
   if (mentee.email) {
     const key = crm.personKey(mentee.email);

@@ -275,6 +275,16 @@ create table if not exists crm_site_profiles (
   updated_at timestamptz not null default now()
 );
 
+-- The Discord account the team linked to a person of the board, for /mentee/
+-- when their Discord email is not the one on the board. One person per account.
+create table if not exists crm_discord_links (
+  person_key text primary key,
+  discord_id text not null unique,
+  name_encrypted text not null,
+  updated_by uuid references app_users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
 -- A mentor's entry as published on /mentorship/ from the board: public data,
 -- so in clear. id is the entry's id there; a hidden row takes the
 -- data/mentors.yaml entry of that id off the site. photo is the JPEG in
