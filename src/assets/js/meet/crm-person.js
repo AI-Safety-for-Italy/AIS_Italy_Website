@@ -70,6 +70,7 @@
     'view-note': 'read the notes',
     'set-status': 'changed',
     'add-note': 'added a note',
+    'set-discord': 'Discord account',
     'set-match': 'pairing',
     'site-draft': 'edited the website draft',
     publish: 'published them on the site',
@@ -340,6 +341,94 @@
       h('span', null, h('span', { class: 'crm-quiet' }, 'Followed by'), ' · ', ownerName),
       ownerBtn
     );
+    // The account /mentee/ knows them by, when their Discord email is not this one.
+    var discordBox = h('div', { class: 'crm-discord' });
+    function saveDiscord(discordId) {
+      M.api('POST', API + '?action=discord', { key: p.key, kind: p.kind, discordId: discordId })
+        .then(function (r) {
+          p.discord = r.discord;
+          drawDiscord();
+        })
+        .catch(function (err) {
+          if (err.status === 401) M.appError(err);
+          else M.toast(err.message, true);
+        });
+    }
+    function drawDiscord() {
+      M.clear(discordBox);
+      var label = h('span', { class: 'crm-quiet' }, 'Discord account for the mentee area');
+      if (p.discord) {
+        discordBox.appendChild(
+          h(
+            'div',
+            { class: 'crm-owner-line' },
+            h('span', null, label, ' · ', h('span', { class: 'crm-owner-name' }, p.discord.name)),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-outline btn-sm',
+                onclick: function () {
+                  saveDiscord(null);
+                },
+              },
+              'Unlink'
+            )
+          )
+        );
+        return;
+      }
+      var input = h('input', {
+        type: 'search',
+        class: 'form-input is-compact',
+        'aria-label': 'Search the Discord server',
+        placeholder: 'Start of their Discord name',
+      });
+      var found = h('div', { role: 'status' });
+      function search(e) {
+        e.preventDefault();
+        M.api('GET', API + '?action=discord-search&q=' + encodeURIComponent(input.value))
+          .then(function (r) {
+            M.clear(found);
+            if (!r.accounts.length) {
+              found.textContent = r.bot
+                ? 'No account found: write at least two letters, from the start of the name.'
+                : 'The Discord bot is not set up here.';
+            }
+            r.accounts.forEach(function (a) {
+              found.appendChild(
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'btn btn-outline btn-sm',
+                    onclick: function () {
+                      saveDiscord(a.discordId);
+                    },
+                  },
+                  'Link ' + a.displayName + ' (@' + a.username + ')'
+                )
+              );
+            });
+          })
+          .catch(function (err) {
+            if (err.status === 401) M.appError(err);
+            else M.toast(err.message, true);
+          });
+      }
+      discordBox.appendChild(label);
+      discordBox.appendChild(
+        h(
+          'form',
+          { class: 'crm-owner-line', onsubmit: search },
+          input,
+          h('button', { type: 'submit', class: 'btn btn-outline btn-sm' }, 'Search')
+        )
+      );
+      discordBox.appendChild(found);
+    }
+    drawDiscord();
+
     var lockedNote =
       p.status === 'matched'
         ? h('p', { class: 'panel-note' }, 'Paired: end the pair (in Pairs) to move them by hand.')
@@ -688,6 +777,7 @@
               lockedNote
             ),
             ownerRow,
+            discordBox,
             h(
               'label',
               { class: 'crm-pp-track' },
@@ -751,7 +841,7 @@
           'div',
           { class: 'crm-page-controls' },
           stageSlot,
-          h('div', { class: 'crm-page-side' }, ownerRow, h('label', null, trackSelect)),
+          h('div', { class: 'crm-page-side' }, ownerRow, h('label', null, trackSelect), discordBox),
           lockedNote
         ),
         h(

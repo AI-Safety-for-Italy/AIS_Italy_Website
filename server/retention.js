@@ -179,6 +179,15 @@ async function forgetUnlisted() {
          or not ${listed.replace('%KEY%', 'm.mentee_key')})`
   );
   await db.query(
+    `delete from crm_discord_links l
+     where not ${listed.replace('%KEY%', 'l.person_key')}
+       and not exists (
+         select 1 from crm_matches m
+         where m.status = 'active'
+           and (l.person_key in (m.mentor_key, m.mentee_key) or l.person_key = any(m.co_mentors))
+       )`
+  );
+  await db.query(
     `delete from crm_people_state s
      where not ${listed.replace('%KEY%', 's.person_key')}
        and not exists (
