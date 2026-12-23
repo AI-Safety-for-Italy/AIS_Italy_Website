@@ -171,7 +171,7 @@ AIS_Italy_Website/
 ├── postcss.config.js             # PostCSS configuration
 ├── vercel.json                   # Vercel deployment config
 ├── package.json                  # Project dependencies
-├── Agent.md                      # AI agent guide and architecture overview
+├── AGENTS.md                     # Instructions for AI coding agents (CLAUDE.md imports it)
 ├── README.md                     # This file
 ├── ModificationGuide.md          # Content editing guide for non-technical users
 ├── CONTRIBUTING.md               # Contribution guidelines
@@ -678,6 +678,6 @@ For questions or contributions, contact: info@ais4i.it
 
 ## Documentation
 
-- [Agent Configuration](Agent.md) - Technical documentation for AI agents
+- [Agent instructions](AGENTS.md) - Rules for AI coding agents working in this repo
 - [Modification Guide](ModificationGuide.md) - Content and design editing guide
 - [Design System Docs](src/design/README.md) - Design token documentation

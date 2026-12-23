@@ -42,9 +42,9 @@ chore: maintenance tasks
 
 ## Pull Request Process
 
-1. Ensure your branch is up to date with the main branch
+1. Ensure your branch is up to date with the dev branch
 2. Run `npm run build` to ensure everything builds correctly
-3. Submit a pull request to the main branch
+3. Submit a pull request to the dev branch (dev is promoted to main for production)
 4. Describe your changes in detail in the pull request description
 5. Wait for review and address any feedback
 
